@@ -12,7 +12,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from acceptance import entries, observe, rpc, wait_for
 from fixtures import configure_content, generate_media, settings, write_xml
-from player_qa import exercise_locked_player
+from player_qa import android_input, exercise_locked_player
 
 PACKAGE = 'org.xbmc.kodi'
 FILES = Path('/storage/emulated/0/Android/data') / PACKAGE / 'files'
@@ -94,8 +94,9 @@ def prepare(archives, work):
 
 
 class TouchSmoke:
-    def __init__(self, output):
+    def __init__(self, output, inject):
         self.output = output
+        self.inject = inject
         self.events = []
 
     def log(self, name, **data):
@@ -229,8 +230,9 @@ class TouchSmoke:
 if __name__ == '__main__':
     archives, output, work = map(Path, sys.argv[1:])
     try:
-        prepare(archives, work)
-        TouchSmoke(output).run()
+        with android_input() as inject:
+            prepare(archives, work)
+            TouchSmoke(output, inject).run()
     except Exception:
         with (output / 'failure.png').open('wb') as image:
             subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=image, timeout=15)

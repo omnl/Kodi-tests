@@ -376,6 +376,12 @@ def test(kodi):
     for addon in ("script.tacto", "skin.tacto"):
         rpc("Addons.SetAddonEnabled", addonid=addon, enabled=True)
         assert rpc("Addons.GetAddonDetails", addonid=addon, properties=["enabled"])["addon"]["enabled"]
+    # Enabling the service spawns an independent Python interpreter. A fixture
+    # restart before that interpreter has registered its abort monitor can race
+    # Kodi's process shutdown, even after SetAddonEnabled acknowledges success.
+    log = PROFILE / "temp" / "kodi.log"
+    wait_for("enabled service has registered its shutdown monitor", lambda:
+             "[script.tacto] Service monitor ready" in log.read_text(errors="replace"))
     kodi.stop()
 
     configure_content(USERDATA, MEDIA)

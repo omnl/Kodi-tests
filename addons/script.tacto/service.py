@@ -24,13 +24,14 @@ def rpc(method, params=None):
     return response["result"]
 
 
-def protect_playback(root, library, approval, now):
+def inspect_players(root, library, approval, now):
     """Cache positive membership briefly while still checking the active item ID."""
+    denied = []
     players = rpc("Player.GetActivePlayers")
     if not isinstance(players, list):
         raise ValueError("Invalid Kodi player list")
     if not players:
-        return None
+        return None, []
     for player in players:
         player_id = player["playerid"]
         allowed = False
@@ -43,8 +44,29 @@ def protect_playback(root, library, approval, now):
                 allowed = True
                 approval = (identity, now + 2.0)
         if not allowed:
-            rpc("Player.Stop", {"playerid": player_id})
+            denied.append(player_id)
             approval = None
+    return approval, denied
+
+
+def protect_playback(root, library, approval, now, monitor=None):
+    # GetActivePlayers may report the new player before GetItem has its metadata.
+    # Confirm a denial against fresh Kodi state before acting on that player ID.
+    # A second invalid response is handled by the caller's fail-closed stop.
+    transient_errors = (RuntimeError, KeyError, TypeError, AttributeError, ValueError)
+    try:
+        approval, denied = inspect_players(root, library, approval, now)
+    except transient_errors:
+        if monitor is None:
+            raise
+        denied = None
+    if monitor is not None and (denied is None or denied):
+        if monitor.waitForAbort(0.4):
+            return None
+        approval, denied = inspect_players(root, library, None, time.monotonic())
+    for player_id in denied:
+        xbmc.log(f"[script.tacto] Stopping player {player_id} outside the kiosk scope", xbmc.LOGINFO)
+        rpc("Player.Stop", {"playerid": player_id})
     return approval
 
 
@@ -68,6 +90,7 @@ def run():
     profile = None
     previous_error = None
     previous_skin = None
+    xbmc.log("[script.tacto] Service monitor ready", xbmc.LOGINFO)
     while not monitor.abortRequested():
         try:
             skin = xbmc.getSkinDir()
@@ -93,7 +116,7 @@ def run():
                     if now >= next_player_check:
                         next_player_check = now + 0.5
                         try:
-                            approval = protect_playback(root, library, approval, now)
+                            approval = protect_playback(root, library, approval, now, monitor)
                         except (RuntimeError, KeyError, TypeError, AttributeError, ValueError):
                             approval = None
                             xbmc.Player().stop()

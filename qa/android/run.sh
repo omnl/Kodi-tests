@@ -16,7 +16,7 @@ if adb devices | awk '{print $1}' | grep -Fxq "$ANDROID_SERIAL"; then
     echo 'Emulator port already in use.' >&2; exit 1
 fi
 image='system-images;android-29;default;x86'
-sdkmanager --install 'platform-tools' 'emulator' 'build-tools;35.0.0' "$image"
+sdkmanager --install 'platform-tools' 'emulator' 'build-tools;35.0.0' 'platforms;android-35' "$image"
 mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd --force --name tacto-qa --package "$image" --device pixel
 apk="$work/kodi.apk"
@@ -50,5 +50,10 @@ adb shell settings put system user_rotation 1
 adb shell settings put global policy_control 'immersive.full=*'
 adb shell svc power stayon true
 adb install -g "$apk"
+bash "$(dirname "$0")/input/build.sh" "$work"
+adb install -t "$work/input.apk"
+adb shell am instrument -w dev.tacto.qa/.TouchDriver > "$output/android-input.log" 2>&1 &
+touch_port=$(adb forward tcp:0 localabstract:tacto_qa_touch)
+export TACTO_TEST_INPUT_PORT="$touch_port"
 adb forward tcp:8080 tcp:8080
 /usr/bin/python3 "$(dirname "$0")/smoke.py" "$archives" "$output" "$work"

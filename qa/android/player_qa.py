@@ -1,10 +1,40 @@
 """Observe Android touch scrubbing through the actual player, pixels and Kodi's clock."""
+import os
 import re
+import socket
+from contextlib import contextmanager
 import subprocess
 
 from PIL import Image, ImageOps, ImageStat
 
 from acceptance import rpc, wait_for
+
+
+@contextmanager
+def android_input():
+    """Connect once to the instrumentation process through ADB's localhost forward."""
+    def connect():
+        connection = socket.create_connection(('127.0.0.1', int(os.environ['TACTO_TEST_INPUT_PORT'])), timeout=5)
+        reader = connection.makefile('rb')
+        try:
+            if reader.readline() == b'READY\n':
+                return connection, reader
+        except OSError:
+            pass
+        reader.close()
+        connection.close()
+        return None
+
+    connection, reader = wait_for('Android instrumentation ready', connect, 30)
+    with connection, reader:
+        def inject(action, x, y):
+            connection.sendall(f'{action} {x} {y}\n'.encode('ascii'))
+            if reader.readline() != b'OK\n':
+                raise RuntimeError(f'Android did not acknowledge {action}')
+        try:
+            yield inject
+        finally:
+            connection.sendall(b'QUIT\n')
 
 
 def properties(*names):
@@ -84,7 +114,7 @@ def exercise_locked_player(ui, shell, adb, title, kind):
     assert 88 <= duration <= 92, duration
 
     def motion(action, x):
-        shell('input', 'touchscreen', 'motionevent', action, x, 596)
+        ui.inject(action, x, 596)
         ui.log('motion', action=action, x=x, y=596)
 
     x = 80
@@ -112,8 +142,7 @@ def exercise_locked_player(ui, shell, adb, title, kind):
     if kind == 'frame':
         for x, delta in ((260, -10), (1010, 10)):
             before = seconds(av_clock(player)['time'])
-            # Keep both taps in one Android shell; only the normal touchscreen entry point is used.
-            shell(f'input touchscreen tap {x} 310 && input touchscreen tap {x} 310')
+            ui.inject('DOUBLE', x, 310)
             wait_for(f'double tap {delta}', lambda: abs(seconds(av_clock(player)['time']) - before - delta) <= 2.5)
             ui.log('double-tap', expected=before + delta, observed=seconds(av_clock(player)['time']))
     shell('input', 'keyevent', 'KEYCODE_BACK')

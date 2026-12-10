@@ -96,10 +96,29 @@ class PlaybackGuardTests(unittest.TestCase):
         self.library.contains_file.assert_not_called()
         self.assertEqual([1], self.stopped)
 
+    def test_transient_get_item_during_player_open_does_not_stop_an_allowed_video(self):
+        monitor = Mock()
+        def metadata_arrives(_seconds):
+            self.item = {"type": "episode", "id": 53}
+            return False
+        self.item = {}
+        monitor.waitForAbort.side_effect = metadata_arrives
+        self.library.permits_playback.return_value = True
+        self.assertIsNotNone(self.service.protect_playback(self.root, self.library, None, 0, monitor))
+        self.assertEqual([], self.stopped)
+
+    def test_unapproved_remote_start_is_stopped_after_fresh_confirmation(self):
+        monitor = Mock()
+        monitor.waitForAbort.return_value = False
+        self.library.permits_playback.return_value = False
+        self.assertIsNone(self.service.protect_playback(self.root, self.library, None, 0, monitor))
+        self.assertEqual([1], self.stopped)
+        self.assertEqual(2, self.library.permits_playback.call_count)
+
     def test_monitor_uses_native_player_stop_when_rpc_returns_malformed_data(self):
         monitor = self.service.xbmc.Monitor.return_value
         monitor.abortRequested.return_value = False
-        monitor.waitForAbort.return_value = True
+        monitor.waitForAbort.side_effect = lambda seconds: seconds != 0.4
         self.service.xbmc.getSkinDir.return_value = "skin.tacto"
         self.service.xbmcgui.getCurrentWindowId.return_value = self.service.HOME
         self.service.xbmcgui.getCurrentWindowDialogId.return_value = -1
