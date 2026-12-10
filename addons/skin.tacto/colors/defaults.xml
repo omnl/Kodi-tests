@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<colors>
+  <color name="ink">FFF4F6F3</color>
+  <color name="muted">FFADBECC</color>
+  <color name="canvas">FF101720</color>
+  <color name="surface">FF1A2632</color>
+  <color name="raised">FF243341</color>
+  <color name="mint">FF81E5CC</color>
+  <color name="pressed">FF325759</color>
+  <color name="edge">FF395059</color>
+  <color name="dim">D4101720</color>
+  <color name="black">FF000000</color>
+  <color name="white">FFFFFFFF</color>
+</colors>

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window>
+  <controls>
+    <include>ModalShade</include>
+    <include content="ModalPanel">
+      <param name="x" value="208" />
+      <param name="y" value="140" />
+      <param name="w" value="864" />
+      <param name="h" value="440" />
+    </include>
+    <control type="label" id="1">
+      <left>248</left>
+      <top>166</top>
+      <width>780</width>
+      <height>65</height>
+      <label />
+      <font>font24</font>
+      <align>left</align>
+      <aligny>center</aligny>
+      <textcolor>ink</textcolor>
+    </control>
+    <control type="textbox" id="9">
+      <left>248</left>
+      <top>247</top>
+      <width>780</width>
+      <height>161</height>
+      <label />
+      <font>Body</font>
+      <align>left</align>
+      <aligny>center</aligny>
+      <textcolor>ink</textcolor>
+    </control>
+    <control type="progress" id="20">
+      <left>248</left>
+      <top>425</top>
+      <width>780</width>
+      <height>6</height>
+      <info>System.Progressbar</info>
+    </control>
+    <include content="Action">
+      <param name="id" value="11" />
+      <param name="x" value="248" />
+      <param name="y" value="465" />
+      <param name="w" value="248" />
+      <param name="h" value="68" />
+      <param name="label" value="" />
+    </include>
+    <include content="Action">
+      <param name="id" value="10" />
+      <param name="x" value="513" />
+      <param name="y" value="465" />
+      <param name="w" value="248" />
+      <param name="h" value="68" />
+      <param name="label" value="" />
+    </include>
+    <include content="Action">
+      <param name="id" value="12" />
+      <param name="x" value="778" />
+      <param name="y" value="465" />
+      <param name="w" value="248" />
+      <param name="h" value="68" />
+      <param name="label" value="" />
+    </include>
+  </controls>
+</window>

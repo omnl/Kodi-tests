@@ -1,0 +1,101 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: skin.tacto\n"
+"Language: en_GB\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "#31000"
+msgid "Open library"
+msgstr ""
+
+msgctxt "#31001"
+msgid "Video library"
+msgstr ""
+
+msgctxt "#31002"
+msgid "Settings"
+msgstr ""
+
+msgctxt "#31003"
+msgid "Back to library"
+msgstr ""
+
+msgctxt "#31004"
+msgid "Interface"
+msgstr ""
+
+msgctxt "#31005"
+msgid "Player"
+msgstr ""
+
+msgctxt "#31006"
+msgid "Scan video library"
+msgstr ""
+
+msgctxt "#31007"
+msgid "Media"
+msgstr ""
+
+msgctxt "#31008"
+msgid "Close"
+msgstr ""
+
+msgctxt "#31009"
+msgid "Pause"
+msgstr ""
+
+msgctxt "#31010"
+msgid "Resume"
+msgstr ""
+
+msgctxt "#31011"
+msgid "Stop"
+msgstr ""
+
+msgctxt "#31012"
+msgid "Back 10 s"
+msgstr ""
+
+msgctxt "#31013"
+msgid "Forward 10 s"
+msgstr ""
+
+msgctxt "#31014"
+msgid "Kodi settings"
+msgstr ""
+
+msgctxt "#31015"
+msgid "Delete"
+msgstr ""
+
+msgctxt "#31016"
+msgid "Space"
+msgstr ""
+
+msgctxt "#31017"
+msgid "Keyboard"
+msgstr ""
+
+msgctxt "#31018"
+msgid "Return"
+msgstr ""
+
+msgctxt "#31019"
+msgid "Library"
+msgstr ""
+
+msgctxt "#31020"
+msgid "Interface settings"
+msgstr ""
+
+msgctxt "#31021"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "#31022"
+msgid "Done"
+msgstr ""
+
+msgctxt "#31023"
+msgid "Symbols"
+msgstr ""

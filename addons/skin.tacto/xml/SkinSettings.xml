@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window>
+  <defaultcontrol always="true">103</defaultcontrol>
+  <backgroundcolor>canvas</backgroundcolor>
+  <controls>
+    <control type="label">
+      <left>64</left>
+      <top>66</top>
+      <width>1000</width>
+      <height>78</height>
+      <label>Tacto</label>
+      <font>Title</font>
+      <align>left</align>
+      <aligny>center</aligny>
+      <textcolor>ink</textcolor>
+    </control>
+    <include content="Action">
+      <param name="id" value="103" />
+      <param name="x" value="64" />
+      <param name="y" value="210" />
+      <param name="w" value="300" />
+      <param name="h" value="68" />
+      <param name="label" value="$LOCALIZE[31003]" />
+      <param name="action" value="ReplaceWindow(Home)" />
+    </include>
+  </controls>
+</window>

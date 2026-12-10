@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="skin.tacto" name="Tacto" version="0.1.0" provider-name="Tacto contributors">
+  <requires>
+    <import addon="xbmc.gui" version="5.17.0" />
+    <import addon="script.tacto" version="0.1.0" />
+  </requires>
+  <extension point="xbmc.gui.skin" debugging="false">
+    <res width="1280" height="720" aspect="16:9" default="true" folder="xml" />
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="de_DE">Touch-Oberfläche für die Videobibliothek</summary>
+    <description lang="de_DE">Filme, Filmsets und Serien mit einem Fingertipp öffnen. Filmsets und Serien lassen sich mit einer PIN als Kiosk-Bereich festlegen.</description>
+    <summary lang="en_GB">Touch interface for the video library</summary>
+    <description lang="en_GB">Open movies, sets and series with one tap. Use a PIN to restrict browsing to one set or one series.</description>
+    <platform>all</platform>
+    <license>GPL-2.0-or-later</license>
+    <assets>
+      <icon>resources/icon.png</icon>
+    </assets>
+  </extension>
+</addon>

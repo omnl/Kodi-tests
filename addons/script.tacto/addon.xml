@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="script.tacto" name="Tacto" version="0.1.0" provider-name="Tacto">
+  <requires><import addon="xbmc.python" version="3.0.0"/></requires>
+  <extension point="xbmc.python.script" library="default.py"><provides>video</provides></extension>
+  <extension point="xbmc.service" library="service.py"/>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="de_DE">Touch-Bibliothek mit geschütztem Medienbereich</summary>
+    <summary lang="en_GB">Touch library with a scoped kiosk</summary>
+    <description lang="de_DE">Filme, Filmsets und Serien mit einem Tippen öffnen. Der Kiosk beschränkt die Auswahl auf ein Filmset oder eine Serie.</description>
+    <description lang="en_GB">Browse local movies, collections and shows using direct touch controls. Lock browsing and playback to one collection or series.</description>
+    <platform>all</platform>
+    <license>GPL-2.0-or-later</license>
+  </extension>
+</addon>

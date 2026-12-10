@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window>
+  <defaultcontrol always="true">101</defaultcontrol>
+  <backgroundcolor>canvas</backgroundcolor>
+  <onload>RunScript(script.tacto)</onload>
+  <controls>
+    <control type="image">
+      <left>124</left>
+      <top>190</top>
+      <width>80</width>
+      <height>80</height>
+      <texture>special://skin/resources/icon.png</texture>
+    </control>
+    <control type="label">
+      <left>124</left>
+      <top>286</top>
+      <width>900</width>
+      <height>83</height>
+      <label>Tacto</label>
+      <font>font45</font>
+      <align>left</align>
+      <aligny>center</aligny>
+      <textcolor>ink</textcolor>
+    </control>
+    <control type="label">
+      <left>126</left>
+      <top>371</top>
+      <width>840</width>
+      <height>52</height>
+      <label>$LOCALIZE[31001]</label>
+      <font>font16</font>
+      <align>left</align>
+      <aligny>center</aligny>
+      <textcolor>muted</textcolor>
+    </control>
+    <include content="Action">
+      <param name="id" value="101" />
+      <param name="x" value="124" />
+      <param name="y" value="440" />
+      <param name="w" value="254" />
+      <param name="h" value="68" />
+      <param name="label" value="$LOCALIZE[31000]" />
+      <param name="action" value="RunScript(script.tacto)" />
+    </include>
+  </controls>
+</window>
