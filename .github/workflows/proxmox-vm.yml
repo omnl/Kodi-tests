@@ -42,7 +42,7 @@ jobs:
         access: [console-only, ssh-tunnel]
     name: Debian guest (${{ matrix.access }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -58,7 +58,7 @@ jobs:
           echo "$RUNNER_TEMP/proxmox-browser/bin" >> "$GITHUB_PATH"
       - name: Validate Proxmox command collision and reuse cases
         run: sudo bash qa/proxmox/check-pve-command.sh
-      - name: Boot the deployment image and verify the installed appliance
+      - name: Boot the small Proxmox profile and play a sample through its graphical console
         env:
           TACTO_TEST_ACCESS: ${{ matrix.access }}
           TACTO_TEST_REVISION: ${{ github.sha }}

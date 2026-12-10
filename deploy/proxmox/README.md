@@ -10,7 +10,7 @@ Der Installer wartet, bis Kodi, der Beispieldatenbestand und die grafische Gastk
 
 ## Voraussetzungen
 
-- Proxmox VE 8.2 oder neuer auf einem amd64-Host mit KVM. Der Installer reserviert vier vCPUs, 6 GiB RAM und eine virtuelle 32-GiB-Platte. Für das Cloud-Image und den Import wird zusätzlich temporärer Speicher auf dem Host benötigt.
+- Proxmox VE 8.2 oder neuer auf einem amd64-Host mit KVM. Eine neue VM erhält **1 vCPU, 1536 MiB RAM und eine virtuelle 16-GiB-Platte**. Der Scheduler teilt die CPU-Zeit mit den anderen Gästen. Bei gleichzeitiger Auslastung erhält die Test-VM mit `cpuunits 50` geringeres Gewicht als ein Gast mit dem cgroup-v2-Standardwert 100. Für den QEMU-Prozess benötigt der Host zusätzlich etwas RAM, für Download und Import temporären Speicherplatz. [Proxmox-Dokumentation zu CPU-Gewichten](https://pve.proxmox.com/pve-docs/qm.1.html)
 - Aktiver Storage für VM-Disks (Standard `local-lvm`), ein dateibasierter Storage für ISOs (Standard `local`) und eine vorhandene Netzwerkbrücke (Standard `vmbr0`). Das Gastnetz benötigt DHCP, DNS und ausgehenden Zugriff auf die Debian-Paketserver sowie die Container-Registry des Compose-Builds. Der Host lädt das Debian-Image per HTTPS.
 - Auf dem Host werden Git, Bash, Python 3, OpenSSH-Werkzeuge, curl, coreutils, util-linux, qemu-img und entweder genisoimage oder xorriso benötigt. Proxmox stellt `qm`, `pvesm` und `pvesh` bereit. Das Skript verändert die Paketinstallation auf dem Host nicht.
 - Der gewählte Commit muss lokal vorhanden sein. `git archive` packt exakt diesen Stand und den öffentlichen Schlüssel (sofern angegeben) auf eine NoCloud-CD. Bei einem privaten Repository genügen die Leserechte des Operators auf dem Host. Der Gast erhält die Quelldateien ohne Git-Zugangsdaten. Die CD enthält den Quelltext und gehört auf einen entsprechend geschützten Proxmox-Storage.
@@ -21,7 +21,26 @@ Beispiel für eine andere Belegung:
 bash deploy/proxmox/create-vm.sh --vmid 9240 --storage fast-lvm --iso-storage local --bridge vmbr1 --revision HEAD
 ```
 
-`--revision` akzeptiert einen lokal auflösbaren Commit oder Tag (Standard `HEAD`, alternativ `TACTO_REVISION`). Der Installer löst den Wert vor dem Packen zur vollständigen Commit-ID auf. Bei erneutem Aufruf mit identischer VM-ID, Revision und Betreiber-Schlüssel startet er eine bereits angelegte Tacto-VM bei Bedarf und prüft deren Bereitschaft erneut. Bei einer anderweitig belegten VM-ID bricht er ab. Für den parallelen Vergleich einer anderen Revision eine freie VM-ID wählen.
+`--revision` akzeptiert einen lokal auflösbaren Commit oder Tag (Standard `HEAD`, alternativ `TACTO_REVISION`). Der Installer löst den Wert vor dem Packen zur vollständigen Commit-ID auf. Bei erneutem Aufruf mit identischer VM-ID, Revision, Erstellungsprofil und Betreiber-Schlüssel startet er die vorhandene VM bei Bedarf und prüft ihre Bereitschaft. Bei einer anderweitig belegten VM-ID bricht er ab.
+
+## Umstieg vom früheren Profil mit vier vCPUs und 6 GiB
+
+**Repository bereits geklont, VM noch nicht angelegt:** Im bestehenden Checkout zuerst das neue Installationsskript auschecken. `--revision` allein wählt nur die Quelldateien für den Gast. Bei einem unveränderten Checkout erhältst du den aktuellen Stand mit:
+
+```sh
+cd /root/tacto-testvm &&
+git fetch origin main &&
+git checkout --detach FETCH_HEAD &&
+bash deploy/proxmox/create-vm.sh
+```
+
+**Test-VM bereits angelegt:** Prüfe in der Proxmox-Weboberfläche den Namen, die VM-ID und die Beschreibung. Das frühere Skript vergibt normalerweise den Namen `tacto-9210` und eine Beschreibung mit `Tacto manual lab`. Nur für die identifizierte Test-VM:
+
+1. Die VM über **Herunterfahren** regulär beenden und den Zustand **gestoppt** abwarten.
+2. Unter **Hardware → Prozessoren** einen Sockel und einen Kern wählen, in den erweiterten Optionen das CPU-Gewicht auf 50 setzen. Unter **Arbeitsspeicher** 1536 MiB eintragen.
+3. Die vorhandene VM mit ihrer bisherigen Systemplatte starten. Darauf liegen Kodi-Profil, Kiosk-PIN und Testbibliothek. Die früher angelegte 32-GiB-Platte kann ihre Grösse behalten.
+
+Die laufende Test-VM verbraucht Host-Ressourcen. Nach der Sitzung kannst du sie über **Herunterfahren** beenden und für die nächste Sitzung wieder starten.
 
 ## Zusätzlicher SSH- und Browserzugang
 
@@ -63,4 +82,4 @@ bash deploy/proxmox/fetch-image.sh debian.qcow2
 bash deploy/proxmox/build-seed.sh --revision HEAD --ssh-key operator.pub --output seed.iso
 ```
 
-Die Seed-CD hat die Volume-ID `cidata`; das Gast-Setup liegt im Git-Commit, der unter `revision` auf dieser CD vermerkt ist. Für einen manuellen QEMU-Boot die Debian-Disk als **Kopie** auf 32 GiB erweitern und mit der CD, VGA, USB-Tablet und DHCP-Netzwerk starten.
+Die Seed-CD hat die Volume-ID `cidata`. Das Gast-Setup liegt im Git-Commit, der unter `revision` auf dieser CD vermerkt ist. Für einen manuellen QEMU-Boot die Debian-Disk als **Kopie** auf 16 GiB erweitern und mit einer vCPU, 1536 MiB RAM, der CD, VGA, USB-Tablet und DHCP-Netzwerk starten.

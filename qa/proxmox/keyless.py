@@ -26,7 +26,7 @@ def checked(agent, argv, timeout=25):
 
 
 def wait_ready(path, revision, connect):
-    until = time.monotonic() + 16 * 60
+    until = time.monotonic() + 25 * 60
     while time.monotonic() < until:
         agent = None
         try:

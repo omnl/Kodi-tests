@@ -3,6 +3,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
+source deploy/proxmox/defaults.sh
 revision=${TACTO_TEST_REVISION:-$(git rev-parse HEAD)}
 [[ $revision =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected a full, fetchable git revision.' >&2; exit 2; }
 [[ -r /dev/kvm && -w /dev/kvm ]] || { echo 'QEMU needs read/write access to /dev/kvm.' >&2; exit 2; }
@@ -49,11 +50,11 @@ fi
 bash deploy/proxmox/build-seed.sh "${seed_key[@]}" --output "$work/seed.iso" --revision "$revision"
 bash deploy/proxmox/fetch-image.sh "$work/debian.qcow2"
 (cd "$work" && sha512sum debian.qcow2 seed.iso) > "$results/boot-media.sha512"
-qemu-img create -q -f qcow2 -F qcow2 -b "$work/debian.qcow2" "$work/root.qcow2" 32G
+qemu-img create -q -f qcow2 -F qcow2 -b "$work/debian.qcow2" "$work/root.qcow2" "${default_disk_gib}G"
 
 # DHCP and outbound internet model a fresh bridged guest. Only SSH is exposed to
 # this CI runner, on loopback. The browser must traverse the documented tunnel.
-qemu-system-x86_64 -nodefaults -machine q35,accel=kvm -cpu host -smp 2 -m 4096 \
+qemu-system-x86_64 -nodefaults -machine q35,accel=kvm -cpu host -smp "$default_cores" -m "$default_memory_mib" \
     -display none -device VGA -device qemu-xhci -device usb-tablet -device usb-kbd \
     -qmp "unix:$work/qmp,server=on,wait=off" -serial "file:$results/serial.log" \
     -device virtio-serial-pci -chardev "socket,id=agent,path=$work/qga,server=on,wait=off" \
@@ -80,7 +81,7 @@ wait_ssh() {
 }
 
 wait_guest() {
-    timeout 16m ssh "${ssh_options[@]}" tacto@127.0.0.1 'sudo -n cloud-init status --wait --long'
+    timeout 25m ssh "${ssh_options[@]}" tacto@127.0.0.1 'sudo -n cloud-init status --wait --long'
     local guest_revision
     guest_revision=$(guest 'sudo -n cat /var/lib/tacto-manual/ready')
     [[ $guest_revision == "$revision" ]] || { echo "Readiness marker does not match $revision." >&2; return 1; }

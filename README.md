@@ -58,7 +58,7 @@ Der Kiosk gilt für die Kodi-Oberfläche bei aktivem Tacto-Skin. Für ein öffen
 
 ### Manuelle Test-VM für Proxmox
 
-Auf einem Proxmox-Server lässt sich ein eigenes Kodi mit acht Testfilmen, den Filmsets Disney und Other Collection sowie zwei Serien aufsetzen. Nach dem Start öffnet **VM 9210 → Konsole** direkt die Tacto-Oberfläche. Ein eigenes Bibliotheksprofil speichert PIN und Kiosk-Bereich über Neustarts. Kodi läuft vollständig auf dem Server. [Installation auf Proxmox](deploy/proxmox/README.md) · [Rundgang und JSON-RPC-Test](deploy/manual/README.md)
+Die Test-VM läuft mit einer gemeinsam genutzten vCPU, 1,5 GiB RAM und einer virtuellen 16-GiB-Platte. Sie enthält acht Testfilme, die Filmsets Disney und Other Collection sowie zwei Serien. Nach dem Start öffnet **VM 9210 → Konsole** die Tacto-Oberfläche. Ein eigenes Bibliotheksprofil speichert PIN und Kiosk-Bereich über Neustarts. [Installation auf Proxmox](deploy/proxmox/README.md) · [Rundgang und JSON-RPC-Test](deploy/manual/README.md)
 
 ### Automatisierte Abnahme
 

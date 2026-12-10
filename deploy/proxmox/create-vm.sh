@@ -7,6 +7,7 @@ create-vm.sh [--ssh-key operator.pub] [--vmid 9210] [--storage local-lvm]
              [--iso-storage local] [--bridge vmbr0] [--revision HEAD]
              [--wait-seconds 1800]
 Run as root in a committed checkout on a Proxmox VE 8.2+ amd64 server.
+New VMs use one shared vCPU, 1536 MiB guest RAM and a 16 GiB virtual disk.
 The Proxmox VM console is the default interface. --ssh-key also enables guest SSH.
 USAGE
 }
@@ -40,6 +41,7 @@ for cmd in qm pvesh pvesm ip git ssh-keygen qemu-img python3 curl sha512sum floc
     command -v "$cmd" >/dev/null || fail "Install $cmd on the Proxmox node."
 done
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
+. "$dir/defaults.sh"
 revision=$(git -C "$dir" rev-parse --verify --end-of-options "${revision}^{commit}")
 fingerprint=console
 seed_key=()
@@ -49,7 +51,7 @@ if [[ -n $key ]]; then
     [[ -n $fingerprint ]] || fail "Cannot fingerprint SSH key"
     seed_key=(--ssh-key "$key")
 fi
-marker="Tacto manual lab $revision $fingerprint"
+marker="Tacto manual lab $revision $fingerprint (${default_cores}c/${default_memory_mib}MiB/${default_disk_gib}GiB)"
 # Also protects the start/readiness path when two local shell sessions invoke this command.
 exec 9>"/run/lock/tacto-proxmox-${vmid}.lock"
 flock -n 9 || fail "A deployment for VM $vmid is already running."
@@ -63,8 +65,8 @@ for spec in "$storage:images" "$iso_storage:iso"; do
 done
 if config=$(qm config "$vmid" 2>/dev/null); then
     grep -Fqx "description: $marker" <<< "$config" ||
-        fail "VM $vmid already exists with another source revision, owner key or purpose. Choose a free ID."
-    echo "Reusing VM $vmid with the same revision and operator key."
+        fail "VM $vmid already exists with another revision, resource profile, owner key or purpose. Check its configuration before proceeding."
+    echo "Reusing VM $vmid created for the same revision, resource profile and operator key."
 else
     # Also checks containers and VMs owned by another cluster node.
     pvesh get /cluster/nextid --vmid "$vmid" >/dev/null ||
@@ -78,7 +80,7 @@ else
     trap 'rm -rf -- "$work"' EXIT
     # Import an enlarged private copy; the verified cached base remains reusable.
     cp --sparse=always --reflink=auto -- "$disk" "$work/disk.qcow2"
-    qemu-img resize -f qcow2 "$work/disk.qcow2" 32G
+    qemu-img resize -f qcow2 "$work/disk.qcow2" "${default_disk_gib}G"
     unique=$(cat /proc/sys/kernel/random/uuid)
     iso="$iso_storage:iso/tacto-$vmid-${revision:0:12}-$unique.iso"
     iso_path=$(pvesm path "$iso")
@@ -86,7 +88,8 @@ else
         "${seed_key[@]}" --output "$iso_path"
     echo "Creating VM $vmid on $storage with seed $iso"
     if ! qm create "$vmid" --name "tacto-$vmid" --description "$marker" --tags tacto-manual \
-        --machine q35 --ostype l26 --sockets 1 --cores 4 --memory 6144 --cpu host --agent enabled=1 \
+        --machine q35 --ostype l26 --sockets 1 --cores "$default_cores" --cpuunits 50 \
+        --memory "$default_memory_mib" --cpu host --agent enabled=1 \
         --scsihw virtio-scsi-single --scsi0 "$storage:0,import-from=$work/disk.qcow2" \
         --ide2 "$iso,media=cdrom" --boot order=scsi0 --net0 "virtio,bridge=$bridge" \
         --vga std --tablet 1 --serial0 socket; then

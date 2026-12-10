@@ -1,6 +1,6 @@
 """Test real QEMU guest-agent access and click the Tacto session on virtual VGA."""
 import argparse
-import base64
+from contextlib import closing
 import csv
 import io
 import json
@@ -12,6 +12,7 @@ import tempfile
 import time
 
 from PIL import Image
+import keyless
 
 
 class Channel:
@@ -46,27 +47,74 @@ class Channel:
         self.socket.close()
 
 
-def guest_agent(path, revision):
-    agent = Channel(path)
-    try:
-        agent.command("guest-ping")
-        command = agent.command("guest-exec", **{
-            "path": "/usr/bin/cat", "arg": ["/var/lib/tacto-manual/ready"], "capture-output": True
-        })
-        for _ in range(40):
-            state = agent.command("guest-exec-status", pid=command["pid"])
-            if state["exited"]:
-                assert state["exitcode"] == 0, state
-                assert base64.b64decode(state["out-data"]).decode().strip() == revision
-                break
-            time.sleep(.25)
-        else:
-            raise TimeoutError("QEMU guest-agent did not return the deployment marker")
-        interfaces = agent.command("guest-network-get-interfaces")
-        assert any(ip["ip-address-type"] == "ipv4" and not ip["ip-address"].startswith("127.")
-                   for interface in interfaces for ip in interface.get("ip-addresses", ()))
-    finally:
-        agent.close()
+def check_guest(agent, revision):
+    agent.command("guest-ping")
+    assert keyless.checked(agent, ["/usr/bin/cat", "/var/lib/tacto-manual/ready"]).strip() == revision
+    interfaces = agent.command("guest-network-get-interfaces")
+    assert any(ip["ip-address-type"] == "ipv4" and not ip["ip-address"].startswith("127.")
+               for interface in interfaces for ip in interface.get("ip-addresses", ()))
+
+
+def read_guest_capacity(agent):
+    probe = """
+import json, os
+from pathlib import Path
+mem = dict((row.split(':')[0], int(row.split()[1])) for row in Path('/proc/meminfo').read_text().splitlines())
+root = os.statvfs('/')
+print(json.dumps({
+    'online_cpus': os.sysconf('SC_NPROCESSORS_ONLN'),
+    'usable_memory_kib': mem['MemTotal'], 'available_memory_kib': mem['MemAvailable'],
+    'swap_total_kib': mem['SwapTotal'], 'swap_free_kib': mem['SwapFree'],
+    'virtual_disk_bytes': int(Path('/sys/block/sda/size').read_text()) * 512,
+    'root_free_bytes': root.f_bavail * root.f_frsize,
+}))
+"""
+    return json.loads(keyless.checked(agent, ["/usr/bin/python3", "-c", probe]))
+
+
+def kodi_rpc(agent, method, **params):
+    return json.loads(keyless.checked(agent, [
+        "/usr/bin/docker", "compose", "--project-directory", "/opt/tacto/deploy/manual", "exec", "-T",
+        "kodi", "python3", "/opt/tacto/demo/rpc.py", method, json.dumps(params),
+    ]))["result"]
+
+
+def seconds(stamp):
+    return stamp["hours"] * 3600 + stamp["minutes"] * 60 + stamp["seconds"] + stamp["milliseconds"] / 1000
+
+
+def verify_playback(agent, qmp, results):
+    # Playback is started with a pointer on the actual GUI. Use Kodi to verify
+    # the selected file and that the decoder clock advances while the VM runs.
+    deadline = time.monotonic() + 45
+    first = None
+    while time.monotonic() < deadline:
+        videos = [p for p in kodi_rpc(agent, "Player.GetActivePlayers") if p["type"] == "video"]
+        if videos:
+            player = videos[0]["playerid"]
+            item = kodi_rpc(agent, "Player.GetItem", playerid=player, properties=["title"])["item"]
+            if item.get("title") == "Moon Harbour":
+                props = kodi_rpc(agent, "Player.GetProperties", playerid=player,
+                                 properties=["speed", "time", "totaltime"])
+                duration = seconds(props["totaltime"])
+                current = seconds(props["time"])
+                if props["speed"] == 1 and 89 <= duration <= 91:
+                    if first is None:
+                        first = current
+                    elif current >= first + 3:
+                        result = {"title": item["title"], "duration_seconds": duration,
+                                  "first_seconds": first, "later_seconds": current,
+                                  "guest_during_playback": read_guest_capacity(agent)}
+                        (results / "playback.json").write_text(json.dumps(result, indent=2) + "\n")
+                        with tempfile.TemporaryDirectory(dir=results) as temp:
+                            raw = Path(temp) / "playing.ppm"
+                            qmp.command("screendump", filename=str(raw))
+                            with Image.open(raw) as frame:
+                                frame.save(results / "console-playing.png")
+                        kodi_rpc(agent, "Player.Stop", playerid=player)
+                        return
+        time.sleep(1)
+    raise TimeoutError(f"Clicked Moon Harbour, but video did not advance by 3 seconds; first sample={first}")
 
 
 def wait_screen(qmp, directory, stem, terms):
@@ -122,32 +170,35 @@ def main():
     parser.add_argument("--revision", required=True)
     parser.add_argument("--results", required=True, type=Path)
     args = parser.parse_args()
-    if args.keyless:
-        import keyless
-        try:
-            keyless.wait_ready(args.qga, args.revision, Channel)
-            agent = Channel(args.qga)
-            try:
-                keyless.verify(agent, args.results)
-            finally:
-                agent.close()
-        except Exception:
-            keyless.diagnostics(args.qga, args.results, Channel)
-            raise
-    guest_agent(args.qga, args.revision)
-    qmp = Channel(args.qmp, qmp=True)
     try:
-        size, words = wait_screen(qmp, args.results, "home", ["filmsets", "serien"])
-        click(qmp, size, words["filmsets"])
-        wait_screen(qmp, args.results, "sets", ["disney"])
-        qmp.command("send-key", keys=[{"type": "qcode", "data": "esc"}])
-        wait_screen(qmp, args.results, "return", ["filmsets", "serien"])
+        if args.keyless:
+            keyless.wait_ready(args.qga, args.revision, Channel)
+        with closing(Channel(args.qmp, qmp=True)) as qmp, closing(Channel(args.qga)) as agent:
+            if args.keyless:
+                keyless.verify(agent, args.results)
+            check_guest(agent, args.revision)
+            capacity = read_guest_capacity(agent)
+            capacity["assigned_memory_bytes"] = qmp.command("query-memory-size-summary")["base-memory"]
+            (args.results / "capacity.json").write_text(json.dumps(capacity, indent=2) + "\n")
+            assert capacity["online_cpus"] == 1 and len(qmp.command("query-cpus-fast")) == 1, capacity
+            assert capacity["assigned_memory_bytes"] == 1536 * 1024**2, capacity
+            assert capacity["virtual_disk_bytes"] == 16 * 1024**3, capacity
+            size, words = wait_screen(qmp, args.results, "home", ["filmsets", "serien"])
+            click(qmp, size, words["filmsets"])
+            size, words = wait_screen(qmp, args.results, "sets", ["disney", "filmsets"])
+            click(qmp, size, words["disney"])
+            size, words = wait_screen(qmp, args.results, "disney", ["moon", "harbour", "paper"])
+            click(qmp, size, words["moon"])
+            verify_playback(agent, qmp, args.results)
+            wait_screen(qmp, args.results, "after-playback", ["moon", "harbour", "paper"])
+            qmp.command("send-key", keys=[{"type": "qcode", "data": "esc"}])
+            wait_screen(qmp, args.results, "back-to-sets", ["disney", "filmsets"])
+            qmp.command("send-key", keys=[{"type": "qcode", "data": "esc"}])
+            wait_screen(qmp, args.results, "return", ["filmsets", "serien"])
     except Exception:
         if args.keyless:
             keyless.diagnostics(args.qga, args.results, Channel)
         raise
-    finally:
-        qmp.close()
     if args.keyless:
         (args.results / "console-checks.json").write_text(json.dumps({"revision": args.revision,
             "ssh_keys": "none", "ssh_units": "masked and inactive",
