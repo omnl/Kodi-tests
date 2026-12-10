@@ -1,0 +1,55 @@
+name: Proxmox guest boot
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'deploy/proxmox/**'
+      - 'deploy/manual/**'
+      - 'qa/proxmox/**'
+      - 'qa/manual/**'
+      - 'qa/fixtures.py'
+      - '.github/workflows/proxmox-vm.yml'
+  pull_request:
+    paths:
+      - 'deploy/proxmox/**'
+      - 'deploy/manual/**'
+      - 'qa/proxmox/**'
+      - 'qa/manual/**'
+      - 'qa/fixtures.py'
+      - '.github/workflows/proxmox-vm.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  debian-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install QEMU, seed and browser test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils genisoimage xorriso acl \
+            python3-pil tesseract-ocr tesseract-ocr-eng
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          python3 -m venv --system-site-packages "$RUNNER_TEMP/proxmox-browser"
+          "$RUNNER_TEMP/proxmox-browser/bin/pip" install 'playwright==1.56.0' pillow
+          echo "$RUNNER_TEMP/proxmox-browser/bin" >> "$GITHUB_PATH"
+      - name: Validate Proxmox command collision and reuse cases
+        run: sudo bash qa/proxmox/check-pve-command.sh
+      - name: Boot the deployment image and verify the installed appliance twice
+        env:
+          TACTO_TEST_REVISION: ${{ github.sha }}
+        run: bash qa/proxmox/run.sh proxmox-results
+      - name: Retain boot diagnostics and browser evidence
+        if: ${{ !cancelled() && hashFiles('proxmox-results/**') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: proxmox-guest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: proxmox-results/
+          if-no-files-found: error
+          retention-days: 14

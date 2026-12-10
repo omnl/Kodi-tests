@@ -66,13 +66,13 @@ def initialize():
     shutil.rmtree(staging)
 
 
-def check_vnc_secret():
+def vnc_password():
     path = Path(os.environ.get("TACTO_VNC_PASSWORD_FILE", "/run/secrets/vnc_password"))
     data = path.read_bytes()
     value = data.removesuffix(b"\n").removesuffix(b"\r")
     if len(value) != 8 or any(not 33 <= byte <= 126 for byte in value):
         raise ValueError("VNC secret must contain exactly 8 printable ASCII characters without spaces.")
-    return path
+    return value
 
 
 def healthy():
@@ -123,7 +123,7 @@ def stop_kodi(kodi):
 def serve():
     os.umask(0o077)
     READY.unlink(missing_ok=True)
-    vnc_secret = check_vnc_secret()
+    password = vnc_password()
     signal.signal(signal.SIGTERM, lambda *_: STOP.set())
     signal.signal(signal.SIGINT, lambda *_: STOP.set())
     children = []
@@ -138,6 +138,12 @@ def serve():
         # Kodi's sqlite databases and GUI settings belong to one running guest.
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         initialize()
+        # TigerVNC's filter takes one literal password on stdin, including '#' and
+        # other characters x11vnc's plaintext password-list parser treats specially.
+        rfb_auth = Path(temp) / "rfbauth"
+        with rfb_auth.open("wb") as handle:
+            subprocess.run(["tigervncpasswd", "-f"], input=password + b"\n", stdout=handle, check=True)
+        del password
         os.environ["DISPLAY"] = ":99"
         auth = Path(temp) / "Xauthority"
         auth.touch(mode=0o600)
@@ -151,7 +157,7 @@ def serve():
             wait_until("Kodi window", lambda: command_ready(["xdotool", "search", "--onlyvisible",
                                                              "--class", "kodi"]), children, 120)
             spawn(["x11vnc", "-display", ":99", "-auth", str(auth), "-localhost", "-rfbport", "5900",
-                   "-forever", "-shared", "-noxdamage", "-passwdfile", str(vnc_secret)])
+                   "-forever", "-shared", "-noxdamage", "-rfbauth", str(rfb_auth)])
             spawn(["websockify", "--web=/usr/share/novnc", "0.0.0.0:6080", "127.0.0.1:5900"])
             READY.touch()
             print("Tacto browser console ready on port 6080", flush=True)

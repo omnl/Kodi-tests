@@ -1,0 +1,28 @@
+[Unit]
+Description=Tacto on the Proxmox graphical console
+Requires=docker.service
+After=docker.service systemd-user-sessions.service
+Conflicts=getty@tty7.service
+
+[Service]
+Type=notify
+NotifyAccess=all
+Group=tacto-screen
+RuntimeDirectory=tacto-console
+RuntimeDirectoryMode=0750
+UMask=0077
+TTYPath=/dev/tty7
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+ExecStart=/opt/tacto/deploy/proxmox/console/session.sh
+Restart=always
+RestartSec=3
+TimeoutStartSec=150
+TimeoutStopSec=12
+
+[Install]
+WantedBy=multi-user.target
