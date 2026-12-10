@@ -1,0 +1,35 @@
+name: Interactive Kodi VM
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install browser automation and screen recognition
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          python3 -m venv "$RUNNER_TEMP/tacto-browser-tools"
+          "$RUNNER_TEMP/tacto-browser-tools/bin/pip" install playwright==1.56.0
+          echo "$RUNNER_TEMP/tacto-browser-tools/bin" >> "$GITHUB_PATH"
+      - name: Start manual VM and operate its browser console
+        run: bash qa/manual/run.sh manual-results
+      - name: Keep rendered browser screens and real service logs
+        if: ${{ !cancelled() && hashFiles('manual-results/**') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: manual-vm-${{ github.run_id }}-${{ github.run_attempt }}
+          path: manual-results/
+          if-no-files-found: error
+          retention-days: 14

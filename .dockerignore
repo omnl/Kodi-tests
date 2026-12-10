@@ -1,0 +1,17 @@
+**
+!LICENSE
+!addons/
+!addons/**
+!tools/
+!tools/package.py
+!tools/generate_previews.py
+!qa/
+!qa/*.py
+!qa/asound.conf
+!deploy/
+!deploy/manual/
+!deploy/manual/Dockerfile
+!deploy/manual/*.py
+!deploy/manual/*.sh
+**/__pycache__/
+**/*.pyc

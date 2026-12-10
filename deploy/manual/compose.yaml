@@ -1,0 +1,22 @@
+name: tacto-manual
+services:
+  kodi:
+    build:
+      context: ../..
+      dockerfile: deploy/manual/Dockerfile
+    restart: unless-stopped
+    shm_size: 512m
+    stop_grace_period: 40s
+    ports:
+      - "127.0.0.1:${TACTO_WEB_PORT:-6080}:6080"
+    volumes:
+      - kodi-home:/home/runner
+    secrets:
+      - vnc_password
+
+volumes:
+  kodi-home:
+
+secrets:
+  vnc_password:
+    file: ${TACTO_VNC_PASSWORD_FILE:-./vnc_password}
