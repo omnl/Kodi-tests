@@ -58,7 +58,7 @@ def is_surface(dialog):
 
 def run():
     monitor = xbmc.Monitor()
-    home = xbmcgui.Window(HOME)
+    home = None
     library = Library(xbmc.executeJSONRPC)
     next_launch = 0.0
     next_player_check = 0.0
@@ -71,6 +71,8 @@ def run():
         try:
             skin = xbmc.getSkinDir()
             if skin == "skin.tacto":
+                if home is None:
+                    home = xbmcgui.Window(HOME)
                 directory = xbmcvfs.translatePath("special://profile/addon_data/script.tacto")
                 if directory != profile or store is None:
                     store = StateStore(directory)
@@ -105,9 +107,10 @@ def run():
                 if dialog in NO_DIALOG and xbmcgui.getCurrentWindowId() == HOME and now >= next_launch:
                     next_launch = now + 2.0
                     xbmc.executebuiltin("RunScript(script.tacto)")
-            elif previous_skin == "skin.tacto":
+            elif home is not None:
                 home.clearProperty("Tacto.Guarded")
                 home.clearProperty("tacto.unlocked")
+                home = None
                 approval = None
             previous_skin = skin
             previous_error = None
@@ -116,7 +119,7 @@ def run():
             if previous_error != str(error):
                 xbmc.log(f"[script.tacto] Guard could not read Kodi state: {error}", xbmc.LOGERROR)
                 previous_error = str(error)
-            if xbmc.getSkinDir() == "skin.tacto":
+            if home is not None and not monitor.abortRequested():
                 home.setProperty("Tacto.Guarded", "true")
                 home.clearProperty("tacto.unlocked")
         if monitor.waitForAbort(0.25 if previous_skin == "skin.tacto" else 1.0):

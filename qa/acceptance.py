@@ -222,14 +222,11 @@ def test(kodi):
     kodi.stop()
 
     configure_content(USERDATA, MEDIA)
-    kodi.start("skin.estuary")
+    kodi.start("skin.tacto")
+    expect(View="home", Locked="false")
     rpc("VideoLibrary.Scan", showdialogs=False)
     wait_for("fixture movies", lambda: len(rpc("VideoLibrary.GetMovies").get("movies", [])) == 8, 100)
     wait_for("fixture episodes", lambda: len(rpc("VideoLibrary.GetEpisodes").get("episodes", [])) == 4, 100)
-    kodi.stop()
-
-    kodi.start("skin.tacto")
-    expect(View="home", Locked="false")
     screenshot("01-home", "Film")
     tap(*ADMIN)
     wait_for("unlocked Kodi settings", lambda: rpc("XBMC.GetInfoBooleans",
@@ -320,6 +317,10 @@ def test(kodi):
     assert_scope("show", "Bluey", seasons, after_restart=True)
     unlock()
     kodi.stop()
+    skin_errors = [line for logfile in RESULTS.glob("kodi-[0-9]*.log")
+                   for line in logfile.read_text(errors="replace").splitlines()
+                   if "Unable to load window XML" in line and "/skin.tacto/" in line]
+    assert not skin_errors, "\n".join(skin_errors)
     (RESULTS / "passed.json").write_text(json.dumps({
         "status": "passed", "display": "X11 1280x720", "input": "XTest pointer",
         "scopes": ["Disney", "Bluey"], "kodi_major": 21,
