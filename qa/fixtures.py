@@ -7,10 +7,24 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 
 MOON_PLOT = "A lighthouse keeper follows the last boat home."
+ART_PALETTES = {
+    # Sky, sun, distance and foreground. Moon Harbour's gold sun also serves
+    # as the independent pixel marker in the native information-dialog test.
+    "Moon Harbour": ("#405979", "#e0c38b", "#2f565e", "#1a2b38"),
+    "Paper Boats": ("#7bb6ba", "#fff2cf", "#377d85", "#184850"),
+    "Quiet Roads": ("#c5a880", "#ffde88", "#806b61", "#473b38"),
+    "Side Street": ("#b76f74", "#ffd296", "#935465", "#492c48"),
+    "City Day": ("#df9c60", "#ffe9a8", "#90734b", "#51432e"),
+    "Field Notes": ("#8fa67e", "#eee0a9", "#52785c", "#263f39"),
+    "Open Skies": ("#799fc4", "#ffe6cd", "#527699", "#273d5d"),
+    "Wild Water": ("#91b8cf", "#e4e9ff", "#4a719e", "#26364f"),
+    "Bluey": ("#5b8092", "#fddeb7", "#4c677e", "#243d52"),
+    "Outside Series": ("#a78fb4", "#f0cfbf", "#786182", "#44374f"),
+}
 
 
 def write_xml(path, root):
@@ -24,21 +38,28 @@ def element(tag, **fields):
     return root
 
 
-def fixture_art(folder, rgb):
-    image = Image.new("RGB", (480, 680), rgb)
+def fixture_art(folder):
+    title = folder.name
+    sky, sun, distance, foreground = ART_PALETTES[title]
+    image = Image.new("RGB", (480, 680), sky)
     draw = ImageDraw.Draw(image)
-    draw.ellipse((98, 80, 418, 400), fill=(224, 195, 139))
+    sun_x = 98 if title == "Moon Harbour" else 18 + sum(title.encode()) % 138
+    draw.ellipse((sun_x, 80, sun_x + 320, 400), fill=sun)
     draw.polygon([(0, 580), (310, 240), (480, 450), (480, 680), (0, 680)],
-                 fill=(47, 86, 94))
+                 fill=distance)
     draw.polygon([(0, 672), (200, 445), (375, 552), (480, 472), (480, 680), (0, 680)],
-                 fill=(26, 43, 56))
+                 fill=foreground)
+    draw.rectangle((0, 555, 480, 680), fill=foreground)
+    font = ImageFont.truetype("DejaVuSans-Bold.ttf", 49)
+    draw.multiline_text((26, 555), title.replace(" ", "\n", 1), font=font,
+                        fill="#ffffff", spacing=1)
     image.save(folder / "poster.jpg", quality=90)
-    backdrop = Image.new("RGB", (960, 540), rgb)
+    backdrop = Image.new("RGB", (960, 540), sky)
     scenery = ImageDraw.Draw(backdrop)
-    scenery.ellipse((640, 40, 810, 210), fill=(224, 195, 139))
+    scenery.ellipse((640, 40, 810, 210), fill=sun)
     scenery.polygon([(0, 310), (300, 160), (510, 330), (730, 215), (960, 340),
-                     (960, 540), (0, 540)], fill=(47, 86, 94))
-    scenery.rectangle((0, 425, 960, 540), fill=(26, 43, 56))
+                     (960, 540), (0, 540)], fill=distance)
+    scenery.rectangle((0, 425, 960, 540), fill=foreground)
     backdrop.save(folder / "fanart.jpg", quality=90)
 
 
@@ -77,7 +98,7 @@ def generate_media(media, userdata):
         movie.append(element("actor", name="Robin Vale", role="Harbourmaster"))
         if movieset:
             ET.SubElement(ET.SubElement(movie, "set"), "name").text = movieset
-        fixture_art(folder, (64, 89, 121) if title == "Moon Harbour" else (64 + len(title) * 3, 99, 104))
+        fixture_art(folder)
         for artwork in ("poster", "fanart"):
             os.link(folder / f"{artwork}.jpg", folder / f"{title}-{artwork}.jpg")
         ET.SubElement(movie, "uniqueid", type="tacto", default="true").text = title
@@ -86,7 +107,7 @@ def generate_media(media, userdata):
     for series in ("Bluey", "Outside Series"):
         folder = media / "tvshows" / series
         folder.mkdir()
-        fixture_art(folder, (91, 128, 146) if series == "Bluey" else (110, 90, 129))
+        fixture_art(folder)
         show = element("tvshow", title=series)
         ET.SubElement(show, "uniqueid", type="tacto", default="true").text = series
         write_xml(folder / "tvshow.nfo", show)

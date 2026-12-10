@@ -14,7 +14,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from acceptance import rpc, wait_for
 from fixtures import configure_content, generate_media, settings, write_xml
-from player_qa import android_input, exercise_player
+from player_qa import active_video, android_input, exercise_player
 
 PACKAGE = 'org.xbmc.kodi'
 FILES = Path('/storage/emulated/0/Android/data') / PACKAGE / 'files'
@@ -162,7 +162,9 @@ class TouchSmoke:
     def kiosk(self):
         rpc('GUI.ActivateWindow', window='skinsettings')
         self.window(10035)
-        self.capture('06-skin-settings', word='Kiosk')
+        wait_for('labelled native kiosk control', lambda: condition('Control.IsVisible(19200)')
+                 and label('Control.GetLabel(19200)') == 'Kiosk mode')
+        self.capture('06-skin-settings')
         self.tap(667, 117)
         self.enter_pin()
         self.enter_pin()
@@ -182,12 +184,9 @@ class TouchSmoke:
         wait_for('native header PIN unlock', lambda: not condition('Skin.HasSetting(kioskmode)'))
         self.log('kiosk-disabled')
 
-    def run(self):
+    def library(self, catalog):
         self.window(10000)
         assert not condition('Skin.HasSetting(kioskmode)'), 'new profile started in kiosk mode'
-        wait_for('fixture library scan finished', lambda: not condition('Library.IsScanningVideo'), 120)
-        movies = rpc('VideoLibrary.GetMovies', properties=['plot', 'art', 'title', 'genre'])['movies']
-        catalog = {m['title']: m for m in movies}
         # Start with an unfocused category. Choose the real menu, not a movie widget.
         tv = self.capture('01-home', word='shows', sidebar=True)
         selected = label('Container(9000).ListItem.Label')
@@ -229,13 +228,45 @@ class TouchSmoke:
         # Native video info opens focused on its Play icon (Kodi control 8).
         assert condition('Control.HasFocus(8)'), 'Play is not focused in native video information'
         rpc('Input.Select')
-        kind = 'frame' if title == 'Moon Harbour' else 'live'
-        exercise_player(self, adb, title, kind)
-        other = 'Paper Boats' if kind == 'frame' else 'Moon Harbour'
-        # JSON-RPC playback must use the same fullscreen transport without restricting the title.
-        rpc('Player.Open', item={'movieid': catalog[other]['movieid']}, options={'resume': False})
-        exercise_player(self, adb, other, 'live' if kind == 'frame' else 'frame')
-        self.kiosk()
+        player = wait_for(f'play {title} from its information dialog', lambda: active_video(title))
+        rpc('Player.Stop', playerid=player)
+        wait_for('information playback stopped', lambda: not rpc('Player.GetActivePlayers')
+                 and not condition('Window.IsActive(fullscreenvideo)'))
+
+    def player(self, movie, kind):
+        rpc('Player.Open', item={'movieid': movie['movieid']}, options={'resume': False})
+        exercise_player(self, adb, movie['title'], kind)
+
+    def run(self):
+        wait_for('indexed movies and episodes available after restart', lambda:
+                 not condition('Library.IsScanningVideo') and
+                 len(rpc('VideoLibrary.GetMovies').get('movies', [])) == 8 and
+                 len(rpc('VideoLibrary.GetEpisodes').get('episodes', [])) == 4, 120)
+        movies = rpc('VideoLibrary.GetMovies', properties=['plot', 'art', 'title', 'genre'])['movies']
+        catalog = {movie['title']: movie for movie in movies}
+        checks = [
+            ('library', lambda: self.library(catalog)),
+            ('kiosk', self.kiosk),
+            ('indexed-player', lambda: self.player(catalog['Moon Harbour'], 'frame')),
+            ('live-player', lambda: self.player(catalog['Paper Boats'], 'live')),
+        ]
+        failures = []
+        for name, check in checks:
+            try:
+                check()
+                self.log('check-passed', name_of_check=name)
+            except (AssertionError, RuntimeError, OSError, subprocess.SubprocessError) as error:
+                failures.append(f'{name}: {error}')
+                self.log('check-failed', name_of_check=name, error=str(error))
+                with (self.output / f'failure-{name}.png').open('wb') as image:
+                    adb('exec-out', 'screencap', '-p', stdout=image)
+                # Record the problem before restarting with the same persisted profile.
+                # A transport failure must not hide results from native menus or kiosk.
+                adb('pull', PROFILE / 'temp/kodi.log', self.output / f'kodi-{name}.log')
+                stop()
+                start()
+        if failures:
+            raise AssertionError('\n'.join(failures))
         log = self.output / 'kodi.log'
         adb('pull', PROFILE / 'temp/kodi.log', log)
         missing = [line for line in log.read_text(errors='replace').splitlines()

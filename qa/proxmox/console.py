@@ -154,7 +154,7 @@ def wait_screen(qmp, directory, stem, terms, *, sidebar=False):
             words = {}
             for row in csv.DictReader(io.StringIO(output), delimiter="\t"):
                 if row["text"]:
-                    word = row["text"].casefold()
+                    word = row["text"].casefold().strip("()[]:.,")
                     point = (left + (int(row["left"]) + int(row["width"]) // 2) // scale,
                              top + (int(row["top"]) + int(row["height"]) // 2) // scale)
                     # A home widget can repeat a sidebar label. Click the sidebar.

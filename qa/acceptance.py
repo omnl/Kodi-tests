@@ -84,7 +84,7 @@ def tap(x, y):
     time.sleep(.15)
 
 
-def screenshot(name, required_word=None):
+def screenshot(name, required_word=None, label_box=None):
     time.sleep(.5)
     path = RESULTS / f"{name}.png"
     subprocess.run(["scrot", "-o", str(path)], check=True)
@@ -92,8 +92,18 @@ def screenshot(name, required_word=None):
         assert img.size == (1280, 720), img.size
         assert img.convert("L").entropy() > 0.7, f"{name}: blank or near-blank frame"
     if required_word:
+        source = path
+        if label_box:
+            # Full-screen sparse-text OCR can skip small labels in a settings
+            # row. Read that rendered label in isolation at text-line scale.
+            with Image.open(path) as image:
+                region = image.crop(label_box).convert("L")
+            region = region.resize((region.width * 3, region.height * 3))
+            region = region.point(lambda value: 0 if value > 138 else 255)
+            source = RESULTS / f"{name}-label.png"
+            region.save(source)
         detected = subprocess.check_output(
-            ["tesseract", str(path), "stdout", "--psm", "11"], text=True,
+            ["tesseract", str(source), "stdout", "--psm", "7" if label_box else "11"], text=True,
             stderr=subprocess.DEVNULL)
         (RESULTS / f"{name}.txt").write_text(detected)
         assert required_word.casefold() in detected.casefold(), (name, required_word, detected)
@@ -136,7 +146,13 @@ def assert_preview_pixels(name, state, channel):
     # its encoded color marker excludes overlays, generic posters and stale frames.
     x = round(max(42, min(962, 52 + 1176 * float(state["PreviewPercent"]) / 100 - 138)))
     with Image.open(RESULTS / (name + ".png")) as image:
-        patch = image.convert("RGB").crop((x + 36, 409, x + 52, 425))
+        rgb = image.convert("RGB")
+        # The decoder marker can be the same colour in the fullscreen frame.
+        # Verify the preview is actually framed at the finger's position.
+        for offset, y in ((5, 450), (25, 550)):
+            border = rgb.getpixel((x + offset, y))
+            assert max(abs(a - b) for a, b in zip(border, (27, 39, 51))) <= 12, (name, "card", border)
+        patch = rgb.crop((x + 36, 409, x + 52, 425))
         channels = ImageStat.Stat(patch).mean
         others = [value for index, value in enumerate(channels) if index != channel]
         assert channels[channel] > 140 and channels[channel] > max(others) + 65, (name, channels)
@@ -465,7 +481,7 @@ def enter_pin(pin):
 def test_kiosk(kodi):
     native_window("skinsettings")
     wait_for("kiosk setting in General", lambda: active("Control.IsVisible(19200)"))
-    screenshot("06-skin-settings", "Kiosk")
+    screenshot("06-skin-settings", "Kiosk", label_box=(320, 90, 530, 137))
     tap(780, 115)
     enter_pin(PIN)
     enter_pin(PIN)

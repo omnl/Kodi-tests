@@ -5,7 +5,7 @@ import socket
 from contextlib import contextmanager
 import subprocess
 
-from PIL import Image, ImageOps, ImageStat
+from PIL import Image, ImageStat
 
 from acceptance import rpc, wait_for
 
@@ -95,15 +95,22 @@ def capture_held_preview(ui, adb, kind, target, duration):
         left = min(962, max(42, round(52 + 1176 * float(state['PreviewPercent']) / 100 - 138)))
         with Image.open(path) as image:
             assert image.size == (1280, 720), image.size
-            patch = image.convert('RGB').crop((left + 45, 408, left + 57, 420))
+            rgb = image.convert('RGB')
+            # A fullscreen decoded frame can contain the same colour as the
+            # thumbnail. Check both sides of its caption card are visible too.
+            card = [rgb.getpixel((left + offset, 550)) for offset in (25, 240)]
+            last['preview_card'] = card
+            if any(max(pixel) > 90 for pixel in card):
+                return None
+            patch = rgb.crop((left + 45, 408, left + 57, 420))
             red, green, blue = ImageStat.Stat(patch).mean
             last.update(state=state, marker=(red, green, blue))
             if target < 50 and red <= max(green, blue) + 65:
                 return None
             if target >= 50 and blue <= max(green, red) + 65:
                 return None
-            box = image.convert('L').crop((left + 10, 525, left + 266, 569)).resize((768, 132))
-            ImageOps.autocontrast(ImageOps.invert(box)).save(text_path)
+            box = image.convert('L').crop((left + 70, 529, left + 206, 567)).resize((408, 114))
+            box.point(lambda value: 0 if value > 165 else 255).save(text_path)
         detected = subprocess.check_output(['tesseract', str(text_path), 'stdout', '--psm', '7',
                                             '-c', 'tessedit_char_whitelist=0123456789:'], text=True).strip()
         (ui.output / f'{stem}.txt').write_text(detected)
@@ -169,4 +176,5 @@ def exercise_player(ui, adb, title, kind):
             wait_for(f'double tap {delta}', lambda: abs(seconds(av_clock(player)['time']) - before - delta) <= 2.5)
             ui.log('double-tap', expected=before + delta, observed=seconds(av_clock(player)['time']))
     rpc('Player.Stop', playerid=player)
-    wait_for('playback stopped', lambda: not rpc('Player.GetActivePlayers'))
+    wait_for('playback and touch overlay closed', lambda: not rpc('Player.GetActivePlayers')
+             and properties('View')['View'] != 'player')
