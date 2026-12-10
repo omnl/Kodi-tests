@@ -82,6 +82,21 @@ Im Browser `http://127.0.0.1:6080/vnc.html` öffnen. noVNC lauscht im Gast auf d
 
 ## Diagnose
 
+### Installer oder Update meldet eine belegte Sperre
+
+Installer und Updater teilen sich pro VM eine Sperre auf dem Proxmox-Knoten. Die grafische Kodi-Konsole kannst du auch bei belegter Sperre öffnen. Zum Prüfen in der Proxmox-Shell:
+
+```sh
+fuser -v /run/lock/tacto-proxmox-9210.lock
+qm guest exec 9210 -- cat /var/lib/tacto-manual/status
+```
+
+`fuser` zeigt die Prozesse, die die Datei geöffnet haben. Die Befehlszeile zu einer angezeigten PID erhältst du mit `ps -p PID -o pid,ppid,etime,args`. Läuft `create-vm.sh` oder `update-addons.sh`, lass den Vorgang abschliessen. Während der ersten Installation kann der Gast `Provisioning started` melden oder der Guest Agent noch starten. Bei `Ready` öffne **VM 9210 → Konsole → noVNC**.
+
+Bei älteren Installern kann ein Kindprozess die Sperre über die Laufzeit des Skripts hinaus halten. Falls ausschliesslich QEMU/KVM von VM 9210 die Datei offen hat und die Ersteinrichtung abgeschlossen ist, kannst du zum nächsten Update **diese VM** regulär herunterfahren, den Zustand **gestoppt** abwarten und sie über Proxmox wieder starten. Die Sperrdatei bleibt an ihrem Platz, damit alle Aufrufe dieselbe Datei verwenden.
+
+### Erststart prüfen
+
 Der Erststart installiert Gastpakete und baut das Compose-Image. Standardmässig wartet der Installer bis zu 30 Minuten. `--wait-seconds 3600` verlängert dieses Fenster. Der Proxmox Guest Agent liefert Status und Protokoll:
 
 ```sh

@@ -18,21 +18,23 @@ done
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
 repo=$(git -C "$dir" rev-parse --show-toplevel)
 revision=$(git -C "$repo" rev-parse --verify --end-of-options "${revision}^{commit}")
-exec 9>"/run/lock/tacto-proxmox-${vmid}.lock"
-flock -n 9 || fail "Another Tacto operation is running on VM $vmid."
+# Keep this lock in the caller while Proxmox and package helpers run.
+lock=/run/lock/tacto-proxmox-${vmid}.lock
+exec 9>>"$lock"
+flock -n 9 || fail "Tacto lock busy for VM $vmid. Check the processes with: fuser -v $lock"
 
 # Both shipped installer profiles record the seed revision in the description.
-config=$(qm config "$vmid")
+config=$(qm config "$vmid" 9>&-)
 description=$(sed -n 's/^description: //p' <<< "$config")
 marker='^Tacto manual lab ([0-9a-f]{40}) (console|SHA256:[A-Za-z0-9+/]+=*)( \([0-9]+c/[0-9]+MiB/[0-9]+GiB\))?$'
 [[ $description =~ $marker ]] || fail "VM $vmid does not have a Tacto installer marker."
 base=${BASH_REMATCH[1]}
-[[ $(qm status "$vmid") == 'status: running' ]] || fail "Start Tacto VM $vmid and wait for Kodi, then retry."
+[[ $(qm status "$vmid" 9>&-) == 'status: running' ]] || fail "Start Tacto VM $vmid and wait for Kodi, then retry."
 
 guest_exec() {
     local pass_stdin=$1
     shift
-    qm guest exec "$vmid" --timeout 0 --pass-stdin "$pass_stdin" -- "$@" |
+    qm guest exec "$vmid" --timeout 0 --pass-stdin "$pass_stdin" -- "$@" 9>&- |
         python3 -c 'import json, sys
 r = json.load(sys.stdin)
 sys.stdout.write(r.get("out-data", ""))
@@ -51,8 +53,8 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$work/src" "$work/packages"
-git -C "$repo" archive "$revision" addons tools/package.py LICENSE | tar -xf - -C "$work/src"
-python3 "$work/src/tools/package.py" --output "$work/packages"
+git -C "$repo" archive "$revision" addons tools/package.py LICENSE 9>&- | tar -xf - -C "$work/src"
+python3 "$work/src/tools/package.py" --output "$work/packages" 9>&-
 cp -- "$dir/update-guest.py" "$work/packages/"
 tar -czf "$work/update.tar.gz" -C "$work/packages" .
 digest=$(sha256sum "$work/update.tar.gz" | cut -d ' ' -f 1)

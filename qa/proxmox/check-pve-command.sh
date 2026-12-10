@@ -5,7 +5,13 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 vmid=$((70000000 + $$))
-trap 'rm -rf -- "$work"; rm -f -- "/run/lock/tacto-proxmox-$vmid.lock"' EXIT
+export TEST_LOCK="/run/lock/tacto-proxmox-$vmid.lock" TEST_WORK="$work"
+cleanup() {
+    if [[ -s $work/worker.pid ]]; then kill "$(cat "$work/worker.pid")" 2>/dev/null || true; fi
+    rm -rf -- "$work"
+    rm -f -- "$TEST_LOCK"
+}
+trap cleanup EXIT
 mkdir "$work/bin"
 export PATH="$work/bin:$PATH"
 export TACTO_IMAGE_CACHE="$work/image-cache"
@@ -18,6 +24,15 @@ cat > "$work/bin/pve-double" <<'MOCK'
 set -eu
 tool=${0##*/}
 printf '%s %s\n' "$tool" "$*" >> "$CALLS"
+if [[ "$tool $1" == 'qm start' || ( $SCENARIO == update_lock && "$tool $1" == 'qm config' ) ]]; then
+    if flock -n "$TEST_LOCK" true; then
+        echo 'The Tacto operation lost its lock while qm was running' >&2
+        exit 92
+    fi
+    # A Proxmox worker can continue running after the original command returns.
+    sleep 120 </dev/null >/dev/null 2>&1 &
+    echo "$!" > "$TEST_WORK/worker.pid"
+fi
 case "$tool $1" in
     "ip link") exit 0 ;;
     "pvesm status") printf '%s dir active 100 20 80 20%%\n' "$3" ;;
@@ -26,14 +41,14 @@ case "$tool $1" in
             foreign) echo 'description: VM owned by another operator' ;;
             allocated|new) exit 1 ;;
             old_profile) echo "description: Tacto manual lab $REVISION console" ;;
-            ready) echo "description: Tacto manual lab $REVISION console (1c/1536MiB/16GiB)" ;;
+            ready|update_lock) echo "description: Tacto manual lab $REVISION console (1c/1536MiB/16GiB)" ;;
             *) exit 90 ;;
         esac ;;
     "pvesh get") [[ $SCENARIO != allocated ]] ;;
     "pvesm path") printf '%s/seed.iso\n' "$TEST_WORK" ;;
     "qemu-img resize"|"qm create"|"qm start") [[ $SCENARIO == new ]] ;;
     "qm status")
-        if [[ $SCENARIO == new ]]; then echo 'status: stopped'; else echo 'status: running'; fi ;;
+        if [[ $SCENARIO == new || $SCENARIO == update_lock ]]; then echo 'status: stopped'; else echo 'status: running'; fi ;;
     "qm guest")
         case "${*:5}" in
             "cat /var/lib/tacto-manual/ready") printf '{"exitcode":0,"out-data":"%s"}\n' "$REVISION" ;;
@@ -70,7 +85,7 @@ mkdir "$work/installer"
 cp "$root/deploy/proxmox/"{create-vm.sh,defaults.sh} "$work/installer/"
 printf '%s\n' 'touch -- "$1"' > "$work/installer/fetch-image.sh"
 printf '%s\n' 'touch -- "${!#}"' > "$work/installer/build-seed.sh"
-export TEST_WORK="$work" SCENARIO=new
+export SCENARIO=new
 export GIT_DIR
 GIT_DIR=$(git -C "$root" rev-parse --absolute-git-dir)
 : > "$CALLS"
@@ -80,3 +95,36 @@ grep -Eq '^qemu-img resize -f qcow2 .* 16G$' "$CALLS"
 grep -Eq "^qm create $vmid .* --sockets 1 --cores 1 --cpuunits 50 --memory 1536 " "$CALLS"
 grep -Fxq "qm start $vmid" "$CALLS"
 echo 'PVE command case passed: small guest creation'
+
+check_released() {
+    local pid
+    pid=$(cat "$work/worker.pid")
+    kill -0 "$pid"
+    flock -n "$TEST_LOCK" true || { echo "Detached worker retained the $1 lock" >&2; exit 1; }
+    kill "$pid"
+    rm "$work/worker.pid"
+}
+check_released installer
+unset GIT_DIR
+export SCENARIO=update_lock
+if bash "$root/deploy/proxmox/update-addons.sh" --vmid "$vmid" > "$work/output" 2>&1; then
+    echo 'Updater accepted a stopped VM' >&2
+    exit 1
+fi
+grep -q "Start Tacto VM $vmid" "$work/output"
+check_released updater
+
+# A concurrent operation must stop at the common lock before inspecting the VM.
+: > "$CALLS"
+exec 8>"$TEST_LOCK"
+flock -n 8
+for script in create-vm update-addons; do
+    if bash "$root/deploy/proxmox/$script.sh" --vmid "$vmid" 8>&- > "$work/output" 2>&1; then
+        echo "$script ignored a concurrent operation" >&2
+        exit 1
+    fi
+    grep -Fq "Tacto lock busy for VM $vmid" "$work/output"
+    [[ ! -s $CALLS ]] || { cat "$CALLS" >&2; exit 1; }
+done
+exec 8>&-
+echo 'PVE command case passed: live operations exclude each other and detached workers release both locks'
