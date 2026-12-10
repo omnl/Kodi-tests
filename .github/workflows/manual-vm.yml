@@ -1,7 +1,9 @@
 name: Interactive Kodi VM
 
 on:
+  workflow_call:
   push:
+    branches-ignore: ['release/v*']
   pull_request:
   workflow_dispatch:
 
@@ -19,8 +21,8 @@ jobs:
       - name: Install browser automation and screen recognition
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
-          python3 -m venv "$RUNNER_TEMP/tacto-browser-tools"
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng python3-pil
+          python3 -m venv --system-site-packages "$RUNNER_TEMP/tacto-browser-tools"
           "$RUNNER_TEMP/tacto-browser-tools/bin/pip" install playwright==1.56.0
           echo "$RUNNER_TEMP/tacto-browser-tools/bin" >> "$GITHUB_PATH"
       - name: Start manual VM and operate its browser console

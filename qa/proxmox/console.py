@@ -219,7 +219,9 @@ def native_movie(agent, qmp, results):
     wait_window(agent, 10025)
     kodi_rpc(agent, "Input.Home")
     wait_window(agent, 10000)
-    wait_screen(qmp, results, "return", ["movies", "music"], sidebar=True)
+    # The pointer may still cover Movies on return. Other native sidebar
+    # labels confirm that the restored Home window reached virtual VGA.
+    wait_screen(qmp, results, "return", ["shows", "music"], sidebar=True)
 
 
 def main():

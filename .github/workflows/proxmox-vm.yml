@@ -1,8 +1,10 @@
 name: Proxmox guest boot
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
+    branches-ignore: ['release/v*']
     paths:
       - 'deploy/proxmox/**'
       - 'deploy/manual/**'

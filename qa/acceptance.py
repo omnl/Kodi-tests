@@ -468,8 +468,26 @@ def test_player():
     show_transport()
     test_live_preview(player_value)
     rpc("Player.Stop", playerid=player_id)
-    wait_for("second playback stopped", lambda: not rpc("Player.GetActivePlayers"))
-    native_window("home")
+    # The RPC player can disappear before Kodi finishes closing its fullscreen
+    # window and the touch dialog. Let the original Home window resume input
+    # before sending the next independent window command.
+    home_since = None
+
+    def home_has_input():
+        nonlocal home_since
+        conditions = ["Window.IsActive(home)", "Window.IsVisible(fullscreenvideo)", "Window.IsVisible(videoosd)",
+                      "System.HasActiveModalDialog", "Control.IsVisible(9000)"]
+        gui = rpc("XBMC.GetInfoBooleans", booleans=conditions)
+        if (gui[conditions[0]] and gui[conditions[4]] and not any(gui[k] for k in conditions[1:4])
+                and not rpc("Player.GetActivePlayers") and not label("Window(Home).Property(Tacto.View)")):
+            now = time.monotonic()
+            if home_since is None:
+                home_since = now
+            return now - home_since >= .6
+        home_since = None
+        return False
+
+    wait_for("native Home received input again after fullscreen playback", home_has_input)
 
 
 def enter_pin(pin):

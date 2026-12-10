@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 
@@ -109,6 +110,7 @@ class Console:
             self.page.screenshot(path=str(self.results / '01-vnc-denied.png'))
             return
         connected.wait_for(state='attached', timeout=45000)
+        prompt.wait_for(state='hidden', timeout=15000)
         self.page.wait_for_function('''() => {
             const c = document.querySelector('#noVNC_container canvas');
             return c && c.width === 1280 && c.height === 720;
@@ -118,14 +120,21 @@ class Console:
     def canvas(self):
         return self.page.locator('#noVNC_container canvas')
 
-    def pixels(self, name, *required, seconds=25):
+    def pixels(self, name, *required, seconds=25, sidebar=False):
         # Read PNGs captured by Chromium after noVNC painted the RFB framebuffer.
         # Retry redraws without issuing any repeated clicks.
         path = self.results / f'{name}.png'
         transcript = self.results / f'{name}.txt'
         def frame():
             self.canvas.screenshot(path=str(path), timeout=8000)
-            output = subprocess.check_output(['tesseract', str(path), 'stdout', '--psm', '11', 'tsv'],
+            recognition = path
+            if sidebar:
+                recognition = self.results / f'{name}-sidebar.png'
+                with Image.open(path) as image:
+                    menu = image.convert('L').resize((1280, 720)).crop((65, 158, 270, 520))
+                    menu.resize((410, 724)).point(lambda value: 0 if value > 165 else 255).save(recognition)
+            output = subprocess.check_output(['tesseract', str(recognition), 'stdout', '--psm',
+                                              '6' if sidebar else '11', 'tsv'],
                                              text=True, stderr=subprocess.DEVNULL, timeout=20)
             rows = list(csv.DictReader(io.StringIO(output), delimiter='\t'))
             words = [row for row in rows if row['text'].strip()]
@@ -140,8 +149,13 @@ class Console:
             for row in words:
                 point = (1280 * (int(row['left']) + int(row['width']) / 2) / w,
                          720 * (int(row['top']) + int(row['height']) / 2) / h)
-                name = row['text'].casefold()
-                positions[name] = min(positions.get(name, point), point)
+                if sidebar:
+                    point = (65 + (int(row['left']) + int(row['width']) / 2) / 2,
+                             158 + (int(row['top']) + int(row['height']) / 2) / 2)
+                token = row['text'].casefold()
+                positions[token] = min(positions.get(token, point), point)
+            if sidebar and any(term.casefold() not in positions for term in required):
+                return None
             return positions
         return wait_for(f'noVNC pixels containing {required}', frame, seconds)
 
@@ -187,7 +201,7 @@ def exercise(console, secret, browser_only):
     # The challenge and the actual framebuffer are independently verified.
     console.login('Bad00000' if secret != 'Bad00000' else 'Bad00001', reject=True)
     console.login(secret)
-    home = console.pixels('02-home', 'Movies', 'Music', seconds=240)
+    home = console.pixels('02-home', 'Movies', 'Music', seconds=240, sidebar=True)
     if browser_only:
         return ['RFB wrong password rejected', 'authenticated noVNC session', 'rendered native Kodi home']
     verify_bindings()
@@ -208,7 +222,7 @@ def exercise(console, secret, browser_only):
     wait_console(base)
     console.login(secret)
     wait_window(10000)
-    console.pixels('04-restarted', 'Movies', 'Music', seconds=90)
+    console.pixels('04-restarted', 'Movies', 'Music', seconds=90, sidebar=True)
     restored = rpc('VideoLibrary.GetMovieDetails', {'movieid': movie['movieid'],
                                                     'properties': ['userrating', 'art']})['moviedetails']
     assert restored['userrating'] == 9 and restored['art'] == movie['art']

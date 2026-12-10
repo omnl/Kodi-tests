@@ -168,8 +168,22 @@ class TouchSmoke:
         time.sleep(.65)
 
     def kiosk(self):
-        rpc('GUI.ActivateWindow', window='skinsettings')
-        self.window(10035)
+        if condition('Skin.HasSetting(kioskmode)'):
+            raise AssertionError('Expected an unlocked skin before opening its settings')
+        # Kodi can acknowledge ActivateWindow while the previous playback's
+        # DialogBusy is closing and discard it without opening SkinSettings.
+        next_request = 0
+        def settings_open():
+            nonlocal next_request
+            if condition('Window.IsActive(10035)'):
+                return True
+            now = time.monotonic()
+            if now >= next_request and not condition('System.HasActiveModalDialog'):
+                rpc('GUI.ActivateWindow', window='skinsettings')
+                next_request = now + 1.5
+            return False
+        wait_for('unobstructed native skin settings', settings_open, 30)
+        self.log('window', id=10035)
         wait_for('native kiosk control', lambda: condition('Control.IsVisible(19200)'))
         self.tap(*self.capture('06-skin-settings', word='Kiosk', row_box=(320, 90, 530, 137)))
         self.enter_pin()
