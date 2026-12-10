@@ -1,4 +1,5 @@
 """Touch input for the embedded video surface. Times are seconds on the current media."""
+import json
 import math
 import time
 
@@ -53,6 +54,8 @@ class PlayerControls:
         self.viewport = None
         self.raw_drag = False
         self.reported_error = False
+        self.pause_attempted = False
+        self.paused_player = None
 
     def trace(self, message):
         if self.view.trace_inputs:
@@ -79,6 +82,8 @@ class PlayerControls:
         self.live_last = None
         self.viewport = None
         self.raw_drag = False
+        self.paused_player = None
+        self.pause_attempted = False
         self.view.put("Scrubbing", False)
         for key in ("PreviewTime", "PreviewImage", "PreviewKind", "PreviewPercent"):
             self.view.put(key, "")
@@ -121,6 +126,40 @@ class PlayerControls:
             return self.view.player.getPlayingFile()
         except RuntimeError:
             return None
+
+    @staticmethod
+    def player_rpc(method, **params):
+        request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        try:
+            return json.loads(xbmc.executeJSONRPC(json.dumps(request))).get("result")
+        except (RuntimeError, ValueError, TypeError, AttributeError):
+            return None
+
+    def pause_live_preview(self):
+        if self.pause_attempted:
+            return
+        self.pause_attempted = True
+        for player in self.player_rpc("Player.GetActivePlayers") or ():
+            if player.get("type") != "video":
+                continue
+            player_id = player["playerid"]
+            properties = self.player_rpc("Player.GetProperties", playerid=player_id, properties=["speed"]) or {}
+            if properties.get("speed") != 1 or self.current_file() != self.drag_file:
+                return
+            result = self.player_rpc("Player.PlayPause", playerid=player_id, play=False) or {}
+            if result.get("speed") == 0:
+                self.paused_player = player_id
+            return
+
+    def restore_live_playback(self):
+        # Kodi reuses player IDs. Confirm the stream and its state immediately
+        # before releasing a pause that this gesture actually acquired.
+        player_id, self.paused_player = self.paused_player, None
+        if player_id is None or not self.view.player.isPlayingVideo() or self.current_file() != self.drag_file:
+            return
+        properties = self.player_rpc("Player.GetProperties", playerid=player_id, properties=["speed"]) or {}
+        if properties.get("speed") == 0 and self.current_file() == self.drag_file:
+            self.player_rpc("Player.PlayPause", playerid=player_id, play=True)
 
     def begin_drag(self):
         player = self.view.player
@@ -177,14 +216,15 @@ class PlayerControls:
             if not self.reported_error:
                 xbmc.log("[Tacto] Seek preview unavailable: {}".format(error), xbmc.LOGWARNING)
                 self.reported_error = True
-            self.clear_drag()
+            self.finish_drag(cancel=True)
 
     def finish_drag(self, cancel=False):
         if not self.dragging:
             return
         self.trace("finish cancel={} target={:.2f}".format(cancel, self.target))
         try:
-            if self.current_file() == self.drag_file and xbmc.getCondVisibility("Player.SeekEnabled"):
+            if (self.view.player.isPlayingVideo() and self.current_file() == self.drag_file
+                    and xbmc.getCondVisibility("Player.SeekEnabled")):
                 if not cancel:
                     self.view.player.seekTime(self.target)
                 elif self.live_last is not None:
@@ -192,6 +232,7 @@ class PlayerControls:
         except RuntimeError:
             pass  # Playback ended during a pointer sequence.
         finally:
+            self.restore_live_playback()
             self.clear_drag()
             self.view.show_transport()
 
@@ -253,13 +294,18 @@ class PlayerControls:
                 self.clear_drag()
             elif self.kind == "live" and now >= self.live_due and self.target != self.live_last:
                 # Decode a real frame for an ordinary file with no storyboard. Only
-                # one target per interval reaches the decoder; play/pause stays as set.
+                # one target per interval reaches the decoder. Pause the soundtrack
+                # during this drag, retaining ownership only after Kodi confirms it.
                 try:
+                    self.pause_live_preview()
+                    if self.current_file() != self.drag_file:
+                        self.clear_drag()
+                        return
                     self.view.player.seekTime(self.target)
                     self.live_last = self.target
                     self.live_due = now + LIVE_PREVIEW_INTERVAL
                 except RuntimeError:
-                    self.clear_drag()
+                    self.finish_drag(cancel=True)
         elif now >= self.last_slider_sync and self.view.home.getProperty("Tacto.Transport") == "true":
             self.last_slider_sync = now + 0.2
             try:

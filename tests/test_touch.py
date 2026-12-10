@@ -254,6 +254,54 @@ class TouchTest(unittest.TestCase):
         player.pause.assert_not_called()
         self.assertEqual(self.prop("Scrubbing"), "false")
 
+    def live_pause_fixture(self, initial_speed, pause_supported=True):
+        player, controls, _, _ = self.playing()
+        speed = [initial_speed]
+        commands = []
+        def rpc(method, **params):
+            if method == "Player.GetActivePlayers":
+                return [{"type": "video", "playerid": 1}]
+            if method == "Player.PlayPause":
+                commands.append(params["play"])
+                if not pause_supported:
+                    return None
+                speed[0] = int(params["play"])
+            return {"speed": speed[0]}
+        controls.player_rpc = rpc
+        self.browser.onClick(43)
+        controls.tick()
+        return player, controls, commands
+
+    def test_live_drag_resumes_only_its_own_confirmed_pause_on_release_or_cancel(self):
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel):
+                player, controls, commands = self.live_pause_fixture(1)
+                self.assertEqual(commands, [False])
+                controls.finish_drag(cancel=cancel)
+                self.assertEqual(commands, [False, True])
+                player.seekTime.assert_called_with(12.0 if cancel else 30.0)
+
+    def test_originally_paused_live_drag_stays_paused(self):
+        _, controls, commands = self.live_pause_fixture(0)
+        controls.finish_drag()
+        self.assertEqual(commands, [])
+
+    def test_refused_live_pause_never_arms_resume(self):
+        _, controls, commands = self.live_pause_fixture(1, pause_supported=False)
+        controls.finish_drag()
+        self.assertEqual(commands, [False])
+
+    def test_live_drag_cannot_resume_replaced_or_stopped_stream(self):
+        for path, playing in (("/other.mkv", True), ("/video.mkv", False)):
+            with self.subTest(path=path, playing=playing):
+                player, controls, commands = self.live_pause_fixture(1)
+                player.reset_mock()
+                player.getPlayingFile.return_value = path
+                player.isPlayingVideo.return_value = playing
+                controls.finish_drag()
+                self.assertEqual(commands, [False])
+                player.seekTime.assert_not_called()
+
     def test_replaced_stream_discards_drag_without_seeking_to_obsolete_target(self):
         player, _, _, _ = self.playing()
         self.browser.onClick(43)

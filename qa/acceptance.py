@@ -297,6 +297,26 @@ def test_live_preview(player_value):
     wait_for("release live target", lambda: 66 <= player_value("percentage") <= 74)
     assert player_value("speed") == 0
 
+    # When the user starts a drag during playback, only the duration of the
+    # live preview is paused. The prior test covers an already-paused session.
+    tap(1140, 649)
+    wait_for("unpause before live drag", lambda: player_value("speed") == 1)
+    subprocess.run(["xdotool", "mousemove", "875", "596", "sleep", ".12", "mousedown", "1",
+                    "sleep", ".12"], check=True)
+    try:
+        drag_timeline(875, 405)
+        held = expect(View="player", Scrubbing="true", PreviewKind="live")
+        wait_for("running stream pauses only during preview", lambda: player_value("speed") == 0)
+        wait_for("running preview at target", lambda: 26 < player_value("percentage") < 34)
+        screenshot("live-scrub-playing")
+        assert_preview_pixels("live-scrub-playing", observe(), 0)
+        event("running-scrub-held", position=held["PreviewTime"])
+    finally:
+        subprocess.run(["xdotool", "mouseup", "1"], check=True)
+    expect(View="player", Scrubbing="false")
+    wait_for("running stream resumes at target", lambda: player_value("speed") == 1 and
+             26 < player_value("percentage") < 38)
+
 
 class Kodi:
     def __init__(self):

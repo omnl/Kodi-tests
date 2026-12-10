@@ -79,6 +79,8 @@ class Browser(xbmcgui.WindowXMLDialog):
 
     def clean(self):
         # Hide all controls before clearing labels to avoid stale pictures on shutdown.
+        if self.mode == "player" and self.touch_player.dragging:
+            self.touch_player.finish_drag(cancel=True)
         self.mode = ""
         self.pin = self.first_pin = ""
         for key in self.props:
@@ -211,6 +213,10 @@ class Browser(xbmcgui.WindowXMLDialog):
             self.refresh(0)
 
     def enter_player(self, label, media_path=None, *, started=False):
+        if (started and self.mode == "player" and media_path == self.touch_player.media_path
+                and self.props.get("Heading") == display(label)):
+            self.player_started = True
+            return
         self.started_at = time.monotonic()
         self.player_started = started
         self.touch_player.reset(media_path)
