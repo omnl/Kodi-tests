@@ -11,9 +11,27 @@ Tacto ist ein deutschsprachiger Touch-Skin für die lokale Videobibliothek in Ko
 3. Unter **Benutzeroberfläche → Skin** Tacto auswählen und den Skinwechsel bestätigen. Für Touch muss Kodi die Maus- und Touchscreen-Unterstützung aktiviert haben.
 4. Auf dem Startbildschirm **Filme**, **Filmsets** oder **Serien** antippen. Seiten lassen sich über die grossen Seitentasten wechseln. Auf Geräten, die Kodi-Wischgesten liefern, funktioniert auch ein horizontaler Wisch.
 
-In den freien Bibliotheksansichten filtert **Titel suchen** die aktuelle Liste. Der integrierte Player bietet Pause, Sprünge um zehn Sekunden und eine Zeitleiste zum Antippen und Ziehen. Beim Beenden der Wiedergabe erscheint die vorherige Ansicht wieder.
+In den freien Bibliotheksansichten filtert **Titel suchen** die aktuelle Liste. Beim Beenden der Wiedergabe erscheint die vorherige Ansicht wieder.
 
 Adamsbuilds’ [Rotary](https://adamsbuilds.github.io/repo/) diente als Gestaltungsreferenz für die Bedienung auf Mobilgeräten. Tactos Skin, Grafiken und Navigationscode wurden eigenständig entwickelt.
+
+## Touch-Player
+
+Tippen ins Bild blendet die Wiedergabesteuerung ein. Ein Doppeltipp links springt zehn Sekunden zurück, rechts zehn Sekunden vor. Für beide Sprungrichtungen gibt es auch sichtbare Tasten.
+
+Beim Ziehen des Zeitbalkens folgen Vorschaubild und Zielzeit dem Finger. Beim Loslassen übernimmt der Player die Zielposition. Für eine durchsuchbare Datei ohne vorbereitete Bilder verwendet Tacto den laufenden Kodi-Decoder. Bei einem Medium mit Vorschaubildern kann die Wiedergabe während der Vorschau an der bisherigen Stelle weiterlaufen. Streams unterstützen die Zeitleiste, soweit ihr Kodi-Player das Suchen ermöglicht.
+
+Wer für eine Mediathek Vorschaubilder vorbereiten möchte, kann auf dem Medienserver FFmpeg und FFprobe verwenden. Dieses Beispiel erzeugt neben der Datei einen Ordner mit WebVTT-Index und Bildern im Abstand von fünf Sekunden:
+
+```sh
+python3 tools/generate_previews.py --interval 5 "/medien/Mein Film.mkv"
+```
+
+### Wiedergabe aus einer Fernsteuerung
+
+Tacto erkennt laufende Videos auch nach einem normalen Kodi-Aufruf wie `Player.Open`. Die Fernsteuerung kann über dieselbe Kodi-Sitzung pausieren, suchen, den Titel wechseln oder stoppen. Tacto übernimmt Titel und Wiedergabeposition des aktiven Players.
+
+Innerhalb eines gesperrten Bereichs prüft Tacto die Kodi-Bibliothekszuordnung auch für extern gestartete Videos. Ein direkter Dateipfad ohne Medien-ID muss mit einem Bibliothekseintrag im Bereich übereinstimmen. Kodis native JSON-RPC-Schnittstelle führt eingehende Befehle selbst aus. Der Tacto-Hintergrunddienst prüft eine bereits gestartete Wiedergabe und stoppt fremde Inhalte. Dabei kann kurz ein fremdes Bild erscheinen oder Ton hörbar werden. Ein Gerät mit strenger Inhaltsfreigabe sollte den nativen Kodi-Fernzugriff nur vertrauenswürdigen Clients zugänglich machen.
 
 ## Einen Bereich sperren
 

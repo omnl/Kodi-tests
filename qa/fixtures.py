@@ -3,6 +3,8 @@
 import os
 import sqlite3
 import subprocess
+import sys
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from PIL import Image, ImageDraw
@@ -44,7 +46,9 @@ def generate_media(media, userdata):
     clip = media / "testclip.mkv"
     subprocess.run([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-        "testsrc2=size=320x180:rate=15", "-t", "90", "-c:v", "mpeg4", "-q:v", "9",
+        "testsrc2=size=320x180:rate=15", "-t", "90",
+        "-vf", "drawbox=8:8:80:100:color=red:t=fill:enable='lt(t,45)',"
+               "drawbox=8:8:80:100:color=blue:t=fill:enable='gte(t,45)'", "-c:v", "mpeg4", "-q:v", "9",
         "-threads", "1", str(clip)
     ], check=True)
     for title, movieset in [
@@ -76,6 +80,16 @@ def generate_media(media, userdata):
             episode = element("episodedetails", title=title, season=season, episode=1)
             write_xml(folder / f"{name}.nfo", episode)
             os.link(clip, folder / f"{name}.mkv")
+
+
+    # Exercise the same optional index generator shipped with the release; other
+    # titles deliberately have no sidecars and exercise the live-preview path.
+    tools_dir = Path(__file__).resolve().parents[1] / "tools"
+    generator = tools_dir / "generate_previews.py"
+    if not generator.exists():
+        generator = Path(__file__).with_name("generate_previews.py")
+    movie = media / "movies" / "Moon Harbour" / "Moon Harbour.mkv"
+    subprocess.run([sys.executable, str(generator), str(movie), "--interval", "2"], check=True)
 
 
 def configure_content(userdata, media):

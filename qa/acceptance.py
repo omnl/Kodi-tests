@@ -12,14 +12,18 @@ import urllib.request
 from pathlib import Path
 from zipfile import ZipFile
 
-from PIL import Image
+from PIL import Image, ImageStat
 from fixtures import configure_content, generate_media, settings
 
 PROFILE = Path.home() / ".kodi"
 USERDATA = PROFILE / "userdata"
 MEDIA = Path.home() / "media"
 RESULTS = Path.home() / "results"
-PROPS = ["View", "Title", "Locked", "Page", "PinStep", "Transport", *(f"Entry.{i}" for i in range(6))]
+PROPS = [
+    "View", "Title", "Heading", "Locked", "Page", "PinStep", "Transport",
+    "Scrubbing", "PreviewKind", "PreviewTime", "PreviewPercent", "PreviewImage", "SeekFeedback", "SeekSide",
+    *(f"Entry.{i}" for i in range(6))
+]
 ADMIN = (1148, 52)
 BACK = (96, 52)
 PIN = "4826"
@@ -161,6 +165,111 @@ def is_playing(title):
     return False
 
 
+def start_external(kind, title):
+    collection = "Movies" if kind == "movie" else "Episodes"
+    result = rpc("VideoLibrary.Get" + collection, properties=["title"])
+    row, = [row for row in result[collection.lower()] if row.get("title") == title]
+    rpc("Player.Open", item={kind + "id": row[kind + "id"]})
+
+
+def external_player(kind, title, locked):
+    start_external(kind, title)
+    wait_for("external media identity " + title, lambda: is_playing(title))
+    # The guard can take an observation tick to reject an item. Verify the allowed
+    # replacement remains playing and is titled in the actual touch transport.
+    expect(View="player", Heading=title, Locked=locked)
+    time.sleep(.8)
+    assert is_playing(title), title
+
+
+def show_transport():
+    if observe()["Transport"] != "true":
+        tap(640, 360)
+    return expect(View="player", Transport="true")
+
+
+def double_tap(x, y):
+    subprocess.run(["xdotool", "mousemove", str(x), str(y), "mousedown", "1", "sleep", ".04",
+                    "mouseup", "1", "sleep", ".09", "mousedown", "1", "sleep", ".04",
+                    "mouseup", "1"], check=True)
+
+
+def assert_preview_pixels(name, state, channel):
+    # Sample two different decoder positions inside the moving thumbnail. Using
+    # its encoded color marker excludes overlays, generic posters and stale frames.
+    x = round(max(42, min(962, 52 + 1176 * float(state["PreviewPercent"]) / 100 - 138)))
+    with Image.open(RESULTS / (name + ".png")) as image:
+        patch = image.convert("RGB").crop((x + 36, 409, x + 52, 425))
+        channels = ImageStat.Stat(patch).mean
+        others = [value for index, value in enumerate(channels) if index != channel]
+        assert channels[channel] > 140 and channels[channel] > max(others) + 65, (name, channels)
+        timestamp = image.crop((x + 10, 525, x + 266, 569)).convert("L")
+        timestamp = timestamp.resize((768, 132))
+        timestamp = timestamp.point(lambda px: 0 if px > 165 else 255)
+        # Keep the pixel-level observation alongside the full frame.
+        crop = RESULTS / (name + "-time.png")
+        timestamp.save(crop)
+    read = subprocess.check_output(["tesseract", str(crop), "stdout", "--psm", "7",
+                                    "-c", "tessedit_char_whitelist=0123456789:"],
+                                   stderr=subprocess.DEVNULL, text=True).strip()
+    assert read.replace(" ", "") == state["PreviewTime"], (name, read, state["PreviewTime"])
+
+
+def test_scrub(player_value):
+    before = player_value("percentage")
+    previous_frame = None
+    subprocess.run(["xdotool", "mousemove", "640", "596", "mousedown", "1"], check=True)
+    try:
+        for fraction, channel in ((.30, 0), (.70, 2)):
+            x = round(52 + 1176 * fraction)
+            subprocess.run(["xdotool", "mousemove", str(x), "596"], check=True)
+
+            def at_target():
+                state = observe()
+                if state["Scrubbing"] != "true" or state["PreviewKind"] != "frame" or not state["PreviewImage"]:
+                    return None
+                if abs(float(state["PreviewPercent"]) - fraction * 100) > 3:
+                    return None
+                return state
+
+            state = wait_for("real thumbnail follows drag", at_target)
+            assert previous_frame != state["PreviewImage"], state
+            previous_frame = state["PreviewImage"]
+            seconds = sum(int(part) * 60**exponent for exponent, part in
+                          enumerate(reversed(state["PreviewTime"].split(":"))))
+            assert abs(seconds - 90 * fraction) < 3, state
+            name = f"scrub-{round(fraction * 100)}"
+            screenshot(name)
+            assert_preview_pixels(name, state, channel)
+            assert abs(player_value("percentage") - before) <= 1, "Position changed before release"
+            event("held-scrub-frame", position=seconds, percent=state["PreviewPercent"])
+    finally:
+        subprocess.run(["xdotool", "mouseup", "1"], check=True)
+    expect(View="player", Scrubbing="false")
+    wait_for("release commits target", lambda: 66 <= player_value("percentage") <= 74)
+    assert player_value("speed") == 0, "Scrubbing resumed paused playback"
+
+
+def test_live_preview(player_value):
+    # Without an index, the moving thumbnail uses Kodi's own video decoder.
+    tap(1140, 649)
+    wait_for("pause before live scrub", lambda: player_value("speed") == 0)
+    subprocess.run(["xdotool", "mousemove", "640", "596", "mousedown", "1"], check=True)
+    try:
+        for x, fraction, channel in ((405, .30, 0), (875, .70, 2)):
+            subprocess.run(["xdotool", "mousemove", str(x), "596"], check=True)
+            expect(View="player", Scrubbing="true", PreviewKind="live")
+            wait_for("live preview seek", lambda: abs(player_value("percentage") - fraction * 100) < 4)
+            name = f"live-scrub-{round(fraction * 100)}"
+            screenshot(name)
+            assert_preview_pixels(name, observe(), channel)
+    finally:
+        subprocess.run(["xdotool", "mouseup", "1"], check=True)
+    expect(View="player", Scrubbing="false")
+    wait_for("release live target", lambda: 66 <= player_value("percentage") <= 74)
+    assert player_value("speed") == 0
+
+
 class Kodi:
     def __init__(self):
         self.proc = None
@@ -228,6 +337,11 @@ def test(kodi):
     wait_for("fixture movies", lambda: len(rpc("VideoLibrary.GetMovies").get("movies", [])) == 8, 100)
     wait_for("fixture episodes", lambda: len(rpc("VideoLibrary.GetEpisodes").get("episodes", [])) == 4, 100)
     screenshot("01-home", "Film")
+    external_player("movie", "Quiet Roads", "false")
+    show_transport()
+    screenshot("external-unlocked", "Quiet")
+    back_key()
+    expect(View="home", Locked="false")
     tap(*ADMIN)
     wait_for("unlocked Kodi settings", lambda: rpc("XBMC.GetInfoBooleans",
              booleans=["Window.IsActive(settings)"])["Window.IsActive(settings)"])
@@ -253,9 +367,7 @@ def test(kodi):
     choose("Moon Harbour")
     wait_for("scoped movie playback", lambda: is_playing("Moon Harbour"))
     expect(View="player")
-    if observe()["Transport"] != "true":
-        tap(640, 360)
-    expect(View="player", Transport="true")
+    show_transport()
     tap(1140, 649)
     player_id, = [p["playerid"] for p in rpc("Player.GetActivePlayers") if p["type"] == "video"]
 
@@ -270,12 +382,24 @@ def test(kodi):
     wait_for("touch skip forward 10 seconds", lambda: 8 < player_value("percentage") - before_skip < 14)
     tap(356, 649)
     wait_for("touch skip back 10 seconds", lambda: abs(player_value("percentage") - before_skip) < 3)
+    test_scrub(player_value)
+    before_double_tap = player_value("percentage")
+    double_tap(1010, 310)
+    wait_for("double tap right +10 seconds", lambda: 8 < player_value("percentage") - before_double_tap < 14)
+    double_tap(260, 310)
+    wait_for("double tap left -10 seconds", lambda: abs(player_value("percentage") - before_double_tap) < 3)
+    show_transport()
     screenshot("02-movie-playback")
+    external_player("movie", "Paper Boats", "true")
+    show_transport()
+    screenshot("external-set-replacement", "Paper")
+    test_live_preview(player_value)
+    show_transport()
     tap(135, 649)
     expect(View="set", Title="Disney", Locked="true")
     wait_for("playback stopped", lambda: not rpc("Player.GetActivePlayers"))
-    outside = next(row for row in rpc("VideoLibrary.GetMovies")["movies"] if row["label"] == "Quiet Roads")
-    rpc("Player.Open", item={"movieid": outside["movieid"]})
+    external_player("movie", "Moon Harbour", "true")
+    start_external("movie", "Quiet Roads")
     # RPC queues the request. Allow it to launch before measuring the watchdog's final state.
     time.sleep(2)
     wait_for("guard stops unrelated movie", lambda: not rpc("Player.GetActivePlayers"), seconds=5)
@@ -308,8 +432,12 @@ def test(kodi):
         choose(episode)
         wait_for("scoped episode playback", lambda: is_playing(episode))
         expect(View="player")
+        if episode == "Garden Game":
+            external_player("episode", "Summer Rain", "true")
+            show_transport()
+            screenshot("external-episode-replacement", "Summer")
         back_key()
-        expect(View="season", Locked="true")
+        expect(View="season", Title=season, Locked="true")
         tap(*BACK)
         expect(View="show", Title="Bluey", Locked="true")
     kodi.stop()

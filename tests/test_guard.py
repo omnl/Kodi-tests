@@ -49,7 +49,7 @@ class PlaybackGuardTests(unittest.TestCase):
         self.library.permits_playback.assert_called_once_with(self.root, "episode", 53)
         self.assertIsNone(self.guard(approval, 12.1))
         self.assertEqual([1], self.stopped)
-        self.assertEqual(3, self.rpc.call_args_list.count(call("Player.GetItem", {"playerid": 1})))
+        self.assertEqual(3, self.rpc.call_args_list.count(call("Player.GetItem", {"playerid": 1, "properties": ["file"]})))
 
     def test_switch_to_foreign_media_expires_existing_approval_immediately(self):
         self.library.permits_playback.side_effect = [True, False]
@@ -92,7 +92,8 @@ class PlaybackGuardTests(unittest.TestCase):
         self.item = {"type": "unknown"}
         self.library.permits_playback.return_value = False
         self.assertIsNone(self.guard())
-        self.library.permits_playback.assert_called_once_with(self.root, "unknown", None)
+        self.library.permits_playback.assert_not_called()
+        self.library.contains_file.assert_not_called()
         self.assertEqual([1], self.stopped)
 
     def test_monitor_uses_native_player_stop_when_rpc_returns_malformed_data(self):

@@ -7,6 +7,7 @@ import xbmc
 import xbmcgui
 import xbmcvfs
 
+from resources.lib.external_session import in_scope
 from resources.lib.library import Library
 from resources.lib.state import StateError, StateStore
 
@@ -34,11 +35,11 @@ def protect_playback(root, library, approval, now):
         player_id = player["playerid"]
         allowed = False
         if root and player["type"] == "video":
-            item = rpc("Player.GetItem", {"playerid": player_id}).get("item", {})
-            identity = (root["kind"], root["id"], root["label"], item.get("type"), item.get("id"))
+            item = rpc("Player.GetItem", {"playerid": player_id, "properties": ["file"]}).get("item", {})
+            identity = (root["kind"], root["id"], root["label"], item.get("type"), item.get("id"), item.get("file"))
             if approval is not None and approval[0] == identity and now < approval[1]:
                 allowed = True
-            elif library.permits_playback(root, item.get("type"), item.get("id")):
+            elif in_scope(library, root, item):
                 allowed = True
                 approval = (identity, now + 2.0)
         if not allowed:
@@ -103,6 +104,11 @@ def run():
                         xbmc.executebuiltin("ActivateWindow(home)")
                 else:
                     approval = None
+                # Player.Open may bring Kodi's native fullscreen window forward.
+                # Switching windows keeps the running decoder, queue and position.
+                if (not guarded and dialog in NO_DIALOG and
+                        xbmc.getCondVisibility("Window.IsActive(fullscreenvideo)")):
+                    xbmc.executebuiltin("ActivateWindow(home)")
                 # Home is an inert launcher. Recover an interrupted UI script here.
                 if dialog in NO_DIALOG and xbmcgui.getCurrentWindowId() == HOME and now >= next_launch:
                     next_launch = now + 2.0

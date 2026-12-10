@@ -5,8 +5,10 @@ import time
 import xbmc
 import xbmcgui
 
+from .external_session import ExternalSession
 from .library import Library, LibraryError
 from .navigation import Navigator
+from .player_controls import PlayerControls, SIDE_BUTTONS
 from .state import StateError, StateStore
 
 
@@ -36,6 +38,7 @@ class Browser(xbmcgui.WindowXMLDialog):
         self.store = StateStore(profile)
         self.library = Library(xbmc.executeJSONRPC)
         self.player = xbmc.Player()
+        self.external = ExternalSession(xbmc.executeJSONRPC)
         self.nav = None
         self.done = False
         self.open_settings = False
@@ -53,13 +56,17 @@ class Browser(xbmcgui.WindowXMLDialog):
         self.transport_until = 0
         self.surface_check_at = time.monotonic() + 2
         self.hidden_since = None
-        self.props = set()
+        self.props = {}
+        self.touch_player = PlayerControls(self)
         self.home.clearProperty("tacto.unlocked")
 
     def put(self, key, value):
-        self.props.add(key)
         if isinstance(value, bool):
             value = "true" if value else "false"
+        value = str(value)
+        if self.props.get(key) == value:
+            return
+        self.props[key] = value
         if value == "":
             self.home.clearProperty("Tacto." + key)
         else:
@@ -67,8 +74,6 @@ class Browser(xbmcgui.WindowXMLDialog):
 
     def clean(self):
         # Hide all controls before clearing labels to avoid stale pictures on shutdown.
-        if self.mode == "player":
-            self.player.stop()
         self.mode = ""
         self.pin = self.first_pin = ""
         for key in self.props:
@@ -84,6 +89,8 @@ class Browser(xbmcgui.WindowXMLDialog):
         self.load()
 
     def set_mode(self, mode, view):
+        if self.mode == "player" and mode != "player":
+            self.touch_player.reset()
         self.mode = mode
         self.put("Mode", mode)
         # Publish View last: coordinates, labels and accessibility info are now ready.
@@ -192,16 +199,20 @@ class Browser(xbmcgui.WindowXMLDialog):
             return
         row = self.rows[index]
         if self.nav.activate(row) == "play":
-            self.started_at = time.monotonic()
-            self.player_started = False
-            self.clear_entries()
-            self.put("Heading", display(row.label))
-            self.show_transport()
-            self.set_mode("player", "player")
+            self.enter_player(row.label, self.library.playing_file)
         else:
             self.page_history.append((self.page, self.query))
             self.query = ""
             self.refresh(0)
+
+    def enter_player(self, label, media_path=None, *, started=False):
+        self.started_at = time.monotonic()
+        self.player_started = started
+        self.touch_player.reset(media_path)
+        self.clear_entries()
+        self.put("Heading", display(label))
+        self.show_transport()
+        self.set_mode("player", "player")
 
     def begin_pin(self, step):
         self.pin = self.first_pin = ""
@@ -269,6 +280,9 @@ class Browser(xbmcgui.WindowXMLDialog):
 
     def back(self):
         if self.mode == "player":
+            if self.touch_player.dragging:
+                self.touch_player.finish_drag(cancel=True)
+                return
             self.player.stop()
             self.refresh()
         elif self.mode == "pin":
@@ -303,14 +317,16 @@ class Browser(xbmcgui.WindowXMLDialog):
                     return
             else:
                 self.hidden_since = None
+        self.external.poll(self)
         if self.mode != "player":
             return
         try:
             playing = self.player.isPlayingVideo()
             if playing:
                 self.player_started = True
+                self.touch_player.tick()
                 self.update_play_label()
-                if time.monotonic() >= self.transport_until and not xbmc.getCondVisibility("Player.Paused"):
+                if not self.touch_player.dragging and now >= self.transport_until and not xbmc.getCondVisibility("Player.Paused"):
                     self.put("Transport", False)
             elif self.player_started or time.monotonic() - self.started_at > 15:
                 failure = not self.player_started
@@ -344,20 +360,18 @@ class Browser(xbmcgui.WindowXMLDialog):
                 self.back()
         elif self.mode == "player":
             if control == 40:
-                if self.home.getProperty("Tacto.Transport") == "true":
-                    self.put("Transport", False)
-                else:
-                    self.show_transport()
+                self.touch_player.toggle_transport()
+            elif control in SIDE_BUTTONS:
+                self.touch_player.side_tap(control)
             elif control == 41:
                 self.back()
-            elif control == 42 and self.player.isPlayingVideo():
+            elif control in (42, 48) and self.player.isPlayingVideo():
                 self.player.pause()
                 self.show_transport()
             elif control == 43:
-                # Kodi's native seek slider updates the stream continuously during a drag.
-                self.show_transport()
-            elif control in (44, 45) and xbmc.getCondVisibility("Player.SeekEnabled"):
-                self.skip_seconds(-10 if control == 44 else 10)
+                self.touch_player.move_slider()
+            elif control in (44, 45):
+                self.touch_player.jump(-10 if control == 44 else 10)
         elif self.mode == "error" and control == 25:
             self.load()
         elif self.mode == "browse":
@@ -375,22 +389,13 @@ class Browser(xbmcgui.WindowXMLDialog):
                 self.query = ""
                 self.refresh(0)
 
-    def skip_seconds(self, delta):
-        try:
-            duration = self.player.getTotalTime()
-            if duration > 0:
-                target = min(max(0, self.player.getTime() + delta), max(0, duration - 0.1))
-                self.player.seekTime(target)
-                self.show_transport()
-        except RuntimeError:
-            # The stream may have ended between the visibility check and seek call.
-            return
-
     def onAction(self, action):
         code = action.getId()
         try:
             if code in BACK:
                 self.back()
+            elif self.mode == "player":
+                self.touch_player.action(action)
             elif self.mode == "browse" and code in (LEFT_SWIPE, RIGHT_SWIPE):
                 self.turn(1 if code == LEFT_SWIPE else -1)
         except StateError:

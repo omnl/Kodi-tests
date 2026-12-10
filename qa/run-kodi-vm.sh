@@ -16,7 +16,9 @@ image_id="$(cat "$output/image.id")"
 network="tacto-qa-$$"
 docker network create --internal "$network" >/dev/null
 trap 'docker network rm "$network" >/dev/null' EXIT
-container="$(docker create --network "$network" --shm-size=512m -v "$archives:/packages:ro" "$image_id")"
+generator="$(realpath "$qa_dir/../tools/generate_previews.py")"
+container="$(docker create --network "$network" --shm-size=512m \
+    -v "$archives:/packages:ro" -v "$generator:/opt/tacto-qa/generate_previews.py:ro" "$image_id")"
 trap 'docker rm -f "$container" >/dev/null; docker network rm "$network" >/dev/null' EXIT
 docker start -a "$container" || true
 status="$(docker inspect --format '{{.State.ExitCode}}' "$container")"

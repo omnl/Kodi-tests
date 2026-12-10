@@ -39,11 +39,13 @@ class SkinTest(unittest.TestCase):
 
     def test_both_seek_bars_expose_a_single_large_seek_target_only_for_seekable_media(self):
         xml = PROJECT / "addons/script.tacto/resources/skins/Default/720p/TactoBrowser.xml"
-        for window in (ElementTree.parse(xml).getroot(), parse_window("VideoOSD")):
+        # The companion controls the seek commit so dragging can preview a frame.
+        # The standalone native OSD delegates this action directly to Kodi.
+        for window, action in ((ElementTree.parse(xml).getroot(), None), (parse_window("VideoOSD"), "seek")):
             sliders = window.findall(".//control[@type='slider']")
             self.assertEqual(1, len(sliders))
             slider = sliders[0]
-            self.assertEqual("seek", slider.findtext("action"))
+            self.assertEqual(action, slider.findtext("action"))
             self.assertEqual("Player.SeekEnabled", slider.findtext("visible"))
             self.assertGreaterEqual(int(slider.findtext("height")), 48)
             self.assertGreaterEqual(int(slider.findtext("width")), 512)

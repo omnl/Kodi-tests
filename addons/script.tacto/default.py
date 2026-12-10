@@ -55,7 +55,7 @@ def main():
         window.setProperty("Tacto.Surface", "true")
         try:
             window.show()
-            while not window.done and not monitor.waitForAbort(0.15):
+            while not window.done and not monitor.waitForAbort(1 / 30 if window.mode == "player" else 0.15):
                 window.tick()
         finally:
             window.close()

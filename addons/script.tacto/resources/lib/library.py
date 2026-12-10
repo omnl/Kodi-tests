@@ -52,6 +52,7 @@ class Library:
     def __init__(self, execute_json_rpc, player=play_windowed):
         self.execute = execute_json_rpc
         self.player = player
+        self.playing_file = ""
 
     def _call(self, method, **params):
         request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
@@ -150,6 +151,23 @@ class Library:
         return (root["kind"] == "show" and kind == "episode"
                 and row.get("tvshowid") == root["id"] and row.get("showtitle") == root["label"])
 
+    def contains_file(self, root, path):
+        """Resolve a direct remote file against members of this one locked root."""
+        try:
+            self.check_root(root)
+            if root["kind"] == "set":
+                rows = self._call("VideoLibrary.GetMovies", filter={"setid": root["id"]},
+                                  properties=["file", "setid"]).get("movies", [])
+                parent_field = "setid"
+            else:
+                rows = self._call("VideoLibrary.GetEpisodes", tvshowid=root["id"],
+                                  properties=["file", "tvshowid"]).get("episodes", [])
+                parent_field = "tvshowid"
+            return any(row.get(parent_field) == root["id"] and row.get("file") == path
+                       for row in rows)
+        except LibraryError:
+            return False
+
     def permits_playback(self, root, kind, media_id):
         try:
             return self._matches_root(root, kind, self._media_details(kind, media_id))
@@ -157,6 +175,7 @@ class Library:
             return False
 
     def play(self, node, parent, root):
+        self.playing_file = ""
         # Membership may have changed since the rows were drawn.
         row = self._media_details(node.kind, node.id, playback=True)
         if root and not self._matches_root(root, node.kind, row):
@@ -175,3 +194,4 @@ class Library:
             raise LibraryError("Für dieses Video ist keine Datei verfügbar.")
         resume = row.get("resume") or {}
         self.player(node, path, resume.get("position", 0), resume.get("total", 0))
+        self.playing_file = path

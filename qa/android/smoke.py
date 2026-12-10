@@ -12,6 +12,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from acceptance import entries, observe, rpc, wait_for
 from fixtures import configure_content, generate_media, settings, write_xml
+from player_qa import exercise_locked_player
 
 PACKAGE = 'org.xbmc.kodi'
 FILES = Path('/storage/emulated/0/Android/data') / PACKAGE / 'files'
@@ -86,6 +87,7 @@ def prepare(archives, work):
     start()
     rpc('VideoLibrary.Scan', showdialogs=False)
     wait_for('eight fixture movies', lambda: len(rpc('VideoLibrary.GetMovies').get('movies', [])) == 8, 120)
+    wait_for('four fixture episodes', lambda: len(rpc('VideoLibrary.GetEpisodes').get('episodes', [])) == 4, 120)
 
 
 class TouchSmoke:
@@ -134,6 +136,14 @@ class TouchSmoke:
         for x, y in [(492, 361), (640, 439), (640, 283), (788, 361), (788, 517)]:
             self.tap(x, y)
 
+    def lock(self, kind, title):
+        self.tap(1148, 52)
+        self.expect(View='pin', PinStep='new')
+        self.pin()
+        self.expect(View='pin', PinStep='confirm')
+        self.pin()
+        return self.expect(View=kind, Title=title, Locked='true')
+
     def run(self):
         self.expect(View='home', Locked='false')
         self.capture('01-home', 'Serien')
@@ -156,22 +166,47 @@ class TouchSmoke:
         self.expect(View='sets')
         self.choose('Disney')
         self.expect(View='set', Title='Disney')
-        self.tap(1148, 52)
-        self.expect(View='pin', PinStep='new')
-        self.pin()
-        self.expect(View='pin', PinStep='confirm')
-        self.pin()
-        self.expect(View='set', Locked='true')
+        self.lock('set', 'Disney')
         shell('input', 'keyevent', 'KEYCODE_BACK')
         time.sleep(.4)
         locked = self.expect(View='set', Title='Disney', Locked='true')
         assert set(entries(locked)) == {'Moon Harbour', 'Paper Boats'}, locked
         self.capture('03-scoped-set', 'Disney')
+        exercise_locked_player(self, shell, adb, 'Moon Harbour', 'frame')
+        exercise_locked_player(self, shell, adb, 'Paper Boats', 'live')
+        self.tap(1148, 52)
+        self.expect(View='pin', PinStep='unlock')
+        self.pin()
+        self.expect(View='home', Locked='false')
+        self.choose('Serien')
+        self.expect(View='shows')
+        self.choose('Bluey')
+        self.expect(View='show', Title='Bluey')
+        bluey = self.lock('show', 'Bluey')
+        seasons = entries(bluey)
+        assert len(seasons) == 2, bluey
+        self.choose(seasons[0])
+        first_season = self.expect(View='season', Locked='true')
+        assert entries(first_season) == ['Garden Game'], first_season
+        self.capture('04-bluey-season', 'Garden')
+        self.tap(96, 52)
+        self.expect(View='show', Title='Bluey', Locked='true')
+        # A fresh Kodi process must restore the show boundary from durable storage.
+        adb('pull', PROFILE / 'temp/kodi.log', self.output / 'kodi-before-restart.log')
+        stop()
+        start()
+        bluey = self.expect(View='show', Title='Bluey', Locked='true')
+        assert entries(bluey) == seasons, bluey
+        shell('input', 'keyevent', 'KEYCODE_BACK')
+        time.sleep(.4)
+        self.expect(View='show', Title='Bluey', Locked='true')
+        self.capture('05-bluey-after-restart', 'Bluey')
         # Kodi can keep drawing our dialog after failing to load a native skin window.
         # Read the current run's renderer log before marking the installation accepted.
         kodi_log = self.output / 'kodi.log'
         adb('pull', PROFILE / 'temp/kodi.log', kodi_log)
-        missing = [line for line in kodi_log.read_text(errors='replace').splitlines()
+        missing = [line for log in (self.output / 'kodi-before-restart.log', kodi_log)
+                   for line in log.read_text(errors='replace').splitlines()
                    if 'Unable to load window XML:' in line and '/skin.tacto/' in line]
         if missing:
             raise AssertionError('Kodi could not load these skin windows:\n' + '\n'.join(missing))
@@ -179,7 +214,9 @@ class TouchSmoke:
         (self.output / 'passed.json').write_text(json.dumps({
             'status': 'passed', 'kodi': '21.3 Omega', 'api': shell('getprop', 'ro.build.version.sdk'),
             'abi': shell('getprop', 'ro.product.cpu.abi'), 'input': 'Android touchscreen MotionEvents',
-            'checks': ['single-tap unfocused card', 'single swipe to page two', 'set lock and Android Back'],
+            'checks': ['single-tap unfocused card', 'single swipe to page two', 'set lock and Android Back',
+                       'indexed and live video drag previews with MotionEvents and release seeks',
+                       'double tap backwards and forwards', 'PIN unlock', 'show lock and season navigation', 'show boundary restored after restart'],
         }, indent=2))
 
 

@@ -1,0 +1,210 @@
+"""Touch input for the embedded video surface. Times are seconds on the current media."""
+import math
+import time
+
+import xbmc
+
+# Mouse actions sent by X11 and touch gestures sent by Kodi's Android input driver.
+LEFT_CLICK = 100
+DOUBLE_CLICK = 103
+DRAG_END = 109
+GESTURE_ABORT = 505
+GESTURE_END = 599
+SIDE_BUTTONS = {46: -10, 47: 10}
+DOUBLE_TAP_SECONDS = 0.38
+LIVE_PREVIEW_INTERVAL = 0.22
+
+
+def timestamp(seconds):
+    hours, rest = divmod(int(max(0, seconds)), 3600)
+    minutes, seconds = divmod(rest, 60)
+    return (f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}")
+
+
+def safe_target(seconds, duration):
+    return min(max(0.0, seconds), max(0.0, duration - 0.1))
+
+
+class PlayerControls:
+    def __init__(self, view, clock=time.monotonic):
+        self.view = view
+        self.clock = clock
+        self.preview = None
+        self.pending_side = None
+        self.tap_deadline = 0
+        self.feedback_until = 0
+        self.drag_origin = None
+        self.drag_file = None
+        self.target = 0.0
+        self.duration = 0.0
+        self.live_last = None
+        self.live_due = 0.0
+        self.kind = ""
+        self.last_slider_sync = 0.0
+        self.media_path = None
+
+    @property
+    def dragging(self):
+        return self.drag_origin is not None
+
+    def reset(self, media_path=None):
+        # A stream can be replaced over JSON-RPC mid-drag. Never seek a replacement.
+        self.media_path = media_path
+        self.preview = None
+        self.pending_side = None
+        self.feedback_until = 0
+        self.clear_drag()
+        self.view.put("SeekFeedback", "")
+        self.view.put("SeekSide", "")
+
+    def clear_drag(self):
+        self.drag_origin = self.drag_file = None
+        self.kind = ""
+        self.live_last = None
+        self.view.put("Scrubbing", False)
+        for key in ("PreviewTime", "PreviewImage", "PreviewKind", "PreviewPercent"):
+            self.view.put(key, "")
+
+    def toggle_transport(self):
+        self.pending_side = None
+        if self.view.home.getProperty("Tacto.Transport") == "true":
+            self.view.put("Transport", False)
+        else:
+            self.view.show_transport()
+
+    def side_tap(self, control, native_double=False):
+        now = self.clock()
+        if native_double or (self.pending_side == control and now <= self.tap_deadline):
+            self.pending_side = None
+            self.jump(SIDE_BUTTONS[control])
+        else:
+            self.pending_side = control
+            self.tap_deadline = now + DOUBLE_TAP_SECONDS
+
+    def jump(self, delta):
+        player = self.view.player
+        if not xbmc.getCondVisibility("Player.SeekEnabled"):
+            return
+        try:
+            duration = player.getTotalTime()
+            if not math.isfinite(duration) or duration <= 0:
+                return
+            player.seekTime(safe_target(player.getTime() + delta, duration))
+        except RuntimeError:
+            return
+        self.view.put("SeekSide", "left" if delta < 0 else "right")
+        self.view.put("SeekFeedback", "−10 s" if delta < 0 else "+10 s")
+        self.feedback_until = self.clock() + 0.85
+        # Double-tap works with the transport hidden. Explicit buttons retain controls.
+        self.view.transport_until = self.clock() + 5
+
+    def current_file(self):
+        try:
+            return self.view.player.getPlayingFile()
+        except RuntimeError:
+            return None
+
+    def begin_drag(self):
+        player = self.view.player
+        if not xbmc.getCondVisibility("Player.SeekEnabled") or not player.isPlayingVideo():
+            return False
+        self.duration = player.getTotalTime()
+        if self.duration <= 0 or not math.isfinite(self.duration):
+            return False
+        self.drag_file = self.current_file()
+        if not self.drag_file:
+            return False
+        self.drag_origin = player.getTime()
+        self.pending_side = None
+        self.live_due = 0
+        self.live_last = None
+        if self.preview is None and self.media_path:
+            from .preview import MediaPreview
+            self.preview = MediaPreview(self.media_path)
+        return True
+
+    def move_slider(self):
+        try:
+            if not self.dragging and not self.begin_drag():
+                return
+            if self.current_file() != self.drag_file:
+                self.clear_drag()
+                return
+            pct = float(self.view.getControl(43).getPercent())
+            if not math.isfinite(pct):
+                return
+            pct = min(100, max(0, pct))
+            self.target = safe_target(self.duration * pct / 100, self.duration)
+            image = self.preview.frame(self.target) if self.preview else ""
+            self.kind = "frame" if image else "live"
+            self.view.put("PreviewImage", image)
+            self.view.put("PreviewTime", timestamp(self.target))
+            self.view.put("PreviewPercent", f"{pct:.2f}")
+            self.view.put("PreviewKind", self.kind)
+            self.view.getControl(49).setPosition(round(min(962, max(42, 52 + 1176 * pct / 100 - 138))), 374)
+            self.view.getControl(51).setPercent(pct)
+            self.view.put("Scrubbing", True)
+            self.view.show_transport()
+        except RuntimeError:
+            self.clear_drag()
+
+    def finish_drag(self, cancel=False):
+        if not self.dragging:
+            return
+        try:
+            if self.current_file() == self.drag_file and xbmc.getCondVisibility("Player.SeekEnabled"):
+                if not cancel:
+                    self.view.player.seekTime(self.target)
+                elif self.live_last is not None:
+                    self.view.player.seekTime(self.drag_origin)
+        except RuntimeError:
+            pass  # Playback ended during a pointer sequence.
+        finally:
+            self.clear_drag()
+            self.view.show_transport()
+
+    def action(self, action):
+        code = action.getId()
+        if code == DOUBLE_CLICK:
+            try:
+                control = self.view.getFocusId()
+            except RuntimeError:
+                control = None
+            if control in SIDE_BUTTONS or self.pending_side in SIDE_BUTTONS:
+                self.side_tap(control if control in SIDE_BUTTONS else self.pending_side, native_double=True)
+        elif self.dragging:
+            if code == GESTURE_ABORT:
+                self.finish_drag(cancel=True)
+            elif code in (LEFT_CLICK, DRAG_END, GESTURE_END, 1, 2, 3, 4, 7, 104, 105):
+                # The native slider reports the final percentage via GUI_MSG_CLICKED
+                # before WindowXML queues the release action. A tap is also a release.
+                self.finish_drag()
+
+    def tick(self):
+        now = self.clock()
+        if self.pending_side is not None and now > self.tap_deadline:
+            self.toggle_transport()
+        if self.feedback_until and now >= self.feedback_until:
+            self.feedback_until = 0
+            self.view.put("SeekFeedback", "")
+            self.view.put("SeekSide", "")
+        if self.dragging:
+            if self.current_file() != self.drag_file:
+                self.clear_drag()
+            elif self.kind == "live" and now >= self.live_due and self.target != self.live_last:
+                # Decode a real frame for an ordinary file with no storyboard. Only
+                # one target per interval reaches the decoder; play/pause stays as set.
+                try:
+                    self.view.player.seekTime(self.target)
+                    self.live_last = self.target
+                    self.live_due = now + LIVE_PREVIEW_INTERVAL
+                except RuntimeError:
+                    self.clear_drag()
+        elif now >= self.last_slider_sync and self.view.home.getProperty("Tacto.Transport") == "true":
+            self.last_slider_sync = now + 0.2
+            try:
+                total = self.view.player.getTotalTime()
+                if total > 0:
+                    self.view.getControl(43).setPercent(100 * self.view.player.getTime() / total)
+            except RuntimeError:
+                pass
