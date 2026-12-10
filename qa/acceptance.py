@@ -221,6 +221,31 @@ def assert_preview_pixels(name, state, channel):
     assert read.replace(" ", "") == state["PreviewTime"], (name, read, state["PreviewTime"])
 
 
+def capture_held_preview(name, fraction, kind, channel):
+    # XTest can finish sending motion before Kodi drains its queue. Only compare
+    # pixels against an observation from the final pointer position that stayed
+    # constant on both sides of capture. OCR still has to match to the second.
+    fields = ("View", "Scrubbing", "PreviewKind", "PreviewImage", "PreviewPercent", "PreviewTime")
+
+    def capture_if_settled():
+        state = observe()
+        if state["View"] != "player" or state["Scrubbing"] != "true" or state["PreviewKind"] != kind:
+            return None
+        if not state["PreviewTime"] or not state["PreviewPercent"] or (kind == "frame" and not state["PreviewImage"]):
+            return None
+        if abs(float(state["PreviewPercent"]) - 100 * fraction) > .25:
+            return None
+        screenshot(name)
+        after = observe()
+        if all(state[field] == after[field] for field in fields):
+            return state
+        return None
+
+    state = wait_for(f"stable {kind} preview at {100 * fraction:.0f}%", capture_if_settled)
+    assert_preview_pixels(name, state, channel)
+    return state
+
+
 def drag_timeline(start, end):
     command = ["xdotool"]
     for step in range(1, 13):
@@ -241,23 +266,13 @@ def test_scrub(player_value):
             drag_timeline(previous_x, x)
             previous_x = x
 
-            def at_target():
-                state = observe()
-                if state["Scrubbing"] != "true" or state["PreviewKind"] != "frame" or not state["PreviewImage"]:
-                    return None
-                if abs(float(state["PreviewPercent"]) - fraction * 100) > 3:
-                    return None
-                return state
-
-            state = wait_for("real thumbnail follows drag", at_target)
+            name = f"scrub-{round(fraction * 100)}"
+            state = capture_held_preview(name, fraction, "frame", channel)
             assert previous_frame != state["PreviewImage"], state
             previous_frame = state["PreviewImage"]
             seconds = sum(int(part) * 60**exponent for exponent, part in
                           enumerate(reversed(state["PreviewTime"].split(":"))))
             assert abs(seconds - 90 * fraction) < 3, state
-            name = f"scrub-{round(fraction * 100)}"
-            screenshot(name)
-            assert_preview_pixels(name, state, channel)
             assert abs(player_value("percentage") - before) <= 1, "Position changed before release"
             event("held-scrub-frame", position=seconds, percent=state["PreviewPercent"])
     except Exception:
@@ -285,8 +300,7 @@ def test_live_preview(player_value):
             expect(View="player", Scrubbing="true", PreviewKind="live")
             wait_for("live preview seek", lambda: abs(player_value("percentage") - fraction * 100) < 4)
             name = f"live-scrub-{round(fraction * 100)}"
-            screenshot(name)
-            assert_preview_pixels(name, observe(), channel)
+            capture_held_preview(name, fraction, "live", channel)
     except Exception:
         event("scrub-failure-before-release", **observe())
         screenshot("scrub-failure-before-release")
@@ -305,11 +319,10 @@ def test_live_preview(player_value):
                     "sleep", ".12"], check=True)
     try:
         drag_timeline(875, 405)
-        held = expect(View="player", Scrubbing="true", PreviewKind="live")
+        expect(View="player", Scrubbing="true", PreviewKind="live")
         wait_for("running stream pauses only during preview", lambda: player_value("speed") == 0)
         wait_for("running preview at target", lambda: 26 < player_value("percentage") < 34)
-        screenshot("live-scrub-playing")
-        assert_preview_pixels("live-scrub-playing", observe(), 0)
+        held = capture_held_preview("live-scrub-playing", .30, "live", 0)
         event("running-scrub-held", position=held["PreviewTime"])
     finally:
         subprocess.run(["xdotool", "mouseup", "1"], check=True)

@@ -9,6 +9,12 @@ on:
       - 'qa/proxmox/**'
       - 'qa/manual/**'
       - 'qa/fixtures.py'
+      - 'qa/acceptance.py'
+      - 'qa/asound.conf'
+      - 'tools/package.py'
+      - 'tools/generate_previews.py'
+      - 'addons/**'
+      - '.dockerignore'
       - '.github/workflows/proxmox-vm.yml'
   pull_request:
     paths:
@@ -17,6 +23,12 @@ on:
       - 'qa/proxmox/**'
       - 'qa/manual/**'
       - 'qa/fixtures.py'
+      - 'qa/acceptance.py'
+      - 'qa/asound.conf'
+      - 'tools/package.py'
+      - 'tools/generate_previews.py'
+      - 'addons/**'
+      - '.dockerignore'
       - '.github/workflows/proxmox-vm.yml'
 
 permissions:

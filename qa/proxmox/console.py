@@ -131,6 +131,10 @@ def main():
         wait_screen(qmp, args.results, "sets", ["disney"])
         qmp.command("send-key", keys=[{"type": "qcode", "data": "esc"}])
         wait_screen(qmp, args.results, "return", ["filmsets", "serien"])
+    except Exception:
+        if args.keyless:
+            keyless.diagnostics(args.qga, args.results, Channel)
+        raise
     finally:
         qmp.close()
     if args.keyless:
