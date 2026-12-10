@@ -58,17 +58,26 @@ class ExternalSession:
             item = current_video(self.execute)
             if not item:
                 return
+            # A Kodi videodb:// item or plugin URL can resolve to a different
+            # playing path. Bind gestures and frame indexes to the actual decoder.
+            path = surface.player.getPlayingFile()
+            if not isinstance(path, str) or not path:
+                path = item.get("file")
             root = surface.store.root()
             identity = ((root["kind"], root["id"], root["label"]) if root else None,
-                        item.get("type"), item.get("id"), item.get("file"), item.get("title"))
+                        item.get("type"), item.get("id"), path, item.get("title"))
             if self.active == identity and surface.mode == "player":
                 return
             if root and not in_scope(surface.library, root, item):
                 self.active = None
                 return
+            already_open = (self.active is None and surface.mode == "player" and
+                            path and surface.touch_player.media_path == path)
             self.active = identity
+            if already_open:
+                return
             label = item.get("title") or item.get("label") or "Video"
-            surface.enter_player(label, item.get("file"), started=True)
+            surface.enter_player(label, path, started=True)
         except StateError:
             surface.player.stop()
             surface.block()

@@ -167,6 +167,106 @@ class TouchTest(unittest.TestCase):
             self.browser.onClick(45)
             self.browser.player.seekTime.assert_called_with(39.9)
 
+    def playing(self, preview_image=""):
+        self.browser.enter_player("Bluey", "/video.mkv", started=True)
+        value = [30.0]
+        clock = [1.0]
+        slider = Mock()
+        slider.getPercent.side_effect = lambda: value[0]
+        get_control = self.browser.getControl
+        self.browser.getControl = lambda number: slider if number == 43 else get_control(number)
+        player = self.browser.player
+        player.isPlayingVideo.return_value = True
+        player.getTime.return_value = 12.0
+        player.getTotalTime.return_value = 100.0
+        player.getPlayingFile.return_value = "/video.mkv"
+        controls = self.browser.touch_player
+        controls.clock = lambda: clock[0]
+        controls.preview = Mock()
+        controls.preview.frame.return_value = preview_image
+        self.kodi.getCondVisibility = lambda name: name == "Player.SeekEnabled"
+        return player, controls, value, clock
+
+    def test_indexed_drag_uses_frame_until_one_release_seek(self):
+        player, controls, percent, _ = self.playing("/frames/30.jpg")
+        self.browser.onClick(43)
+        self.assertEqual(self.prop("PreviewTime"), "0:30")
+        self.assertEqual(self.prop("PreviewKind"), "frame")
+        self.assertEqual(self.prop("PreviewImage"), "/frames/30.jpg")
+        percent[0] = 75
+        self.browser.onClick(43)
+        controls.tick()
+        player.seekTime.assert_not_called()
+        self.browser.onAction(Mock(getId=lambda: 599))
+        player.seekTime.assert_called_once_with(75)
+        player.pause.assert_not_called()
+        self.assertEqual(self.prop("Scrubbing"), "false")
+        self.assertEqual(self.prop("PreviewImage"), "")
+
+    def test_live_drag_coalesces_updates_and_cancel_restores_position(self):
+        player, controls, percent, clock = self.playing()
+        self.browser.onClick(43)
+        self.assertEqual(self.prop("PreviewKind"), "live")
+        controls.tick()
+        player.seekTime.assert_called_once_with(30)
+        percent[0] = 42
+        self.browser.onClick(43)
+        controls.tick()
+        player.seekTime.assert_called_once_with(30)
+        clock[0] += 0.25
+        controls.tick()
+        player.seekTime.assert_called_with(42)
+        self.browser.onAction(Mock(getId=lambda: 505))
+        player.seekTime.assert_called_with(12)
+        player.pause.assert_not_called()
+        self.assertEqual(self.prop("Scrubbing"), "false")
+
+    def test_replaced_stream_discards_drag_without_seeking_to_obsolete_target(self):
+        player, _, _, _ = self.playing()
+        self.browser.onClick(43)
+        player.getPlayingFile.return_value = "/other.mkv"
+        self.browser.onAction(Mock(getId=lambda: 109))
+        player.seekTime.assert_not_called()
+        self.assertEqual(self.prop("Scrubbing"), "false")
+
+    def test_two_side_taps_emit_one_jump_and_no_single_toggle(self):
+        player, controls, _, clock = self.playing()
+        self.browser.put("Transport", False)
+        self.browser.onClick(47)
+        clock[0] += 0.12
+        self.browser.onClick(47)
+        clock[0] += 0.6
+        controls.tick()
+        player.seekTime.assert_called_once_with(22)
+        self.assertEqual(self.prop("Transport"), "false")
+        self.assertEqual(self.prop("SeekSide"), "right")
+        self.browser.onClick(46)
+        clock[0] += 0.51
+        controls.tick()
+        self.assertEqual(self.prop("Transport"), "true")
+        player.seekTime.assert_called_once()
+
+    def test_center_reveals_controls_then_pause_and_resumes_in_place(self):
+        player, _, _, _ = self.playing()
+        self.browser.put("Transport", False)
+        self.browser.onClick(40)
+        self.assertEqual(self.prop("Transport"), "true")
+        player.pause.assert_not_called()
+        self.browser.onClick(48)
+        self.browser.onClick(48)
+        self.assertEqual(player.pause.call_count, 2)
+        self.assertEqual(self.prop("Transport"), "true")
+        self.browser.onClick(40)
+        self.assertEqual(self.prop("Transport"), "false")
+
+    def test_native_mouse_double_click_completes_first_side_tap(self):
+        player, _, _, _ = self.playing()
+        self.browser.getFocusId = lambda: 46
+        self.browser.onClick(46)
+        self.browser.onAction(Mock(getId=lambda: 103))
+        player.seekTime.assert_called_once_with(2)
+        self.assertEqual(self.prop("SeekSide"), "left")
+
     def test_click_regions_match_external_pointer_coordinates(self):
         xml = ElementTree.parse(SCRIPT / "resources/skins/Default/720p/TactoBrowser.xml")
         for i in range(6):

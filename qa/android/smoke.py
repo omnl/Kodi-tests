@@ -59,6 +59,9 @@ def prepare(archives, work):
     for path in sources.findall('./video/source/path'):
         path.text = str(DEVICE_MEDIA / Path(path.text).relative_to(local_media)) + '/'
     write_xml(userdata / 'sources.xml', sources)
+    advanced = ET.Element('advancedsettings')
+    ET.SubElement(advanced, 'loglevel', hide='true').text = '1'
+    write_xml(userdata / 'advancedsettings.xml', advanced)
     settings(userdata, 'skin.estuary')
     for addon in ('script.tacto', 'skin.tacto'):
         archive, = archives.glob(f'{addon}-*.zip')
@@ -155,7 +158,10 @@ class TouchSmoke:
         self.choose('Filme')
         first = self.expect(View='movies', Page='1')
         assert len(entries(first)) == 6, first
-        shell('input', 'touchscreen', 'swipe', 1040, 380, 240, 380, 220)
+        # A GUI property may change a frame before its control group is hit-testable.
+        # Observe the first movie page in actual pixels before injecting the sole swipe.
+        self.capture('01b-before-swipe', 'City Day')
+        shell('input', 'touchscreen', 'swipe', 1040, 380, 240, 380, 150)
         self.log('swipe-left')
         second = self.expect(View='movies', Page='2')
         assert len(entries(second)) == 2 and set(entries(second)).isdisjoint(entries(first)), second

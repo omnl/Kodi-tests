@@ -33,6 +33,9 @@ def fixture_art(folder, rgb):
 
 
 def generate_media(media, userdata):
+    trace = userdata / "addon_data" / "script.tacto" / "input-trace.flag"
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    trace.touch()
     media.mkdir()
     sources = ET.Element("sources")
     video = ET.SubElement(sources, "video")

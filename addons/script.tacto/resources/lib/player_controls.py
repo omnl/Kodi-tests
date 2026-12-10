@@ -4,14 +4,21 @@ import time
 
 import xbmc
 
+from .preview import MediaPreview
+
 # Mouse actions sent by X11 and touch gestures sent by Kodi's Android input driver.
 LEFT_CLICK = 100
 DOUBLE_CLICK = 103
+MOUSE_DRAG = 106
 DRAG_END = 109
+GESTURE_BEGIN = 501
+GESTURE_PAN = 504
 GESTURE_ABORT = 505
 GESTURE_END = 599
 SIDE_BUTTONS = {46: -10, 47: 10}
-DOUBLE_TAP_SECONDS = 0.38
+# Match Kodi Omega's native MOUSE_DOUBLE_CLICK_LENGTH so a deferred single tap
+# cannot toggle the controls before a valid second pointer event.
+DOUBLE_TAP_SECONDS = 0.50
 LIVE_PREVIEW_INTERVAL = 0.22
 
 
@@ -39,9 +46,17 @@ class PlayerControls:
         self.duration = 0.0
         self.live_last = None
         self.live_due = 0.0
+        self.last_percent = None
         self.kind = ""
         self.last_slider_sync = 0.0
         self.media_path = None
+        self.viewport = None
+        self.raw_drag = False
+        self.reported_error = False
+
+    def trace(self, message):
+        if self.view.trace_inputs:
+            xbmc.log("[Tacto input] " + message, xbmc.LOGINFO)
 
     @property
     def dragging(self):
@@ -50,7 +65,7 @@ class PlayerControls:
     def reset(self, media_path=None):
         # A stream can be replaced over JSON-RPC mid-drag. Never seek a replacement.
         self.media_path = media_path
-        self.preview = None
+        self.preview = MediaPreview(media_path) if media_path else None
         self.pending_side = None
         self.feedback_until = 0
         self.clear_drag()
@@ -60,7 +75,10 @@ class PlayerControls:
     def clear_drag(self):
         self.drag_origin = self.drag_file = None
         self.kind = ""
+        self.last_percent = None
         self.live_last = None
+        self.viewport = None
+        self.raw_drag = False
         self.view.put("Scrubbing", False)
         for key in ("PreviewTime", "PreviewImage", "PreviewKind", "PreviewPercent"):
             self.view.put(key, "")
@@ -112,28 +130,37 @@ class PlayerControls:
         if self.duration <= 0 or not math.isfinite(self.duration):
             return False
         self.drag_file = self.current_file()
-        if not self.drag_file:
+        if not self.drag_file or self.media_path and self.drag_file != self.media_path:
+            self.trace("drag rejected: missing or changed decoder identity")
             return False
         self.drag_origin = player.getTime()
         self.pending_side = None
         self.live_due = 0
         self.live_last = None
-        if self.preview is None and self.media_path:
-            from .preview import MediaPreview
-            self.preview = MediaPreview(self.media_path)
         return True
 
-    def move_slider(self):
+    def slider_event(self):
+        if self.view.trace_inputs:
+            self.trace("onClick 43 percent={} dragging={} raw={}".format(
+                self.view.getControl(43).getPercent(), self.dragging, self.raw_drag))
+        if not self.raw_drag:
+            self.move_slider()
+
+    def move_slider(self, pct=None):
         try:
             if not self.dragging and not self.begin_drag():
                 return
             if self.current_file() != self.drag_file:
                 self.clear_drag()
                 return
-            pct = float(self.view.getControl(43).getPercent())
+            if pct is None:
+                pct = float(self.view.getControl(43).getPercent())
             if not math.isfinite(pct):
                 return
             pct = min(100, max(0, pct))
+            if pct == self.last_percent:
+                return
+            self.last_percent = pct
             self.target = safe_target(self.duration * pct / 100, self.duration)
             image = self.preview.frame(self.target) if self.preview else ""
             self.kind = "frame" if image else "live"
@@ -144,13 +171,18 @@ class PlayerControls:
             self.view.getControl(49).setPosition(round(min(962, max(42, 52 + 1176 * pct / 100 - 138))), 374)
             self.view.getControl(51).setPercent(pct)
             self.view.put("Scrubbing", True)
+            self.trace("preview {} percent={:.2f} time={:.2f}".format(self.kind, pct, self.target))
             self.view.show_transport()
-        except RuntimeError:
+        except RuntimeError as error:
+            if not self.reported_error:
+                xbmc.log("[Tacto] Seek preview unavailable: {}".format(error), xbmc.LOGWARNING)
+                self.reported_error = True
             self.clear_drag()
 
     def finish_drag(self, cancel=False):
         if not self.dragging:
             return
+        self.trace("finish cancel={} target={:.2f}".format(cancel, self.target))
         try:
             if self.current_file() == self.drag_file and xbmc.getCondVisibility("Player.SeekEnabled"):
                 if not cancel:
@@ -163,9 +195,37 @@ class PlayerControls:
             self.clear_drag()
             self.view.show_transport()
 
+    def pointer_drag(self, action):
+        # WindowXML delivers the original physical pointer coordinates after native
+        # hit testing. The slider may emit only its initial GUI_MSG_CLICKED on some
+        # backends. Track raw drag/pan events as well, including outside the rail.
+        if self.view.home.getProperty("Tacto.Transport") != "true":
+            return
+        if self.viewport is None:
+            try:
+                self.viewport = (max(1, int(xbmc.getInfoLabel("System.ScreenWidth"))),
+                                 max(1, int(xbmc.getInfoLabel("System.ScreenHeight"))))
+            except (ValueError, TypeError):
+                return
+        x = 1280 * action.getAmount1() / self.viewport[0]
+        y = 720 * action.getAmount2() / self.viewport[1]
+        if self.dragging or (52 <= x <= 1228 and 570 <= y <= 622):
+            pct = min(100, max(0, 100 * (x - 52) / 1176))
+            self.view.put("SeekInput", "pointer-{}".format(action.getId()))
+            self.move_slider(pct)
+            if self.dragging:
+                self.raw_drag = True
+                self.view.getControl(43).setPercent(pct)
+
     def action(self, action):
         code = action.getId()
-        if code == DOUBLE_CLICK:
+        if self.view.trace_inputs and code in (LEFT_CLICK, DOUBLE_CLICK, MOUSE_DRAG, DRAG_END,
+                                              GESTURE_BEGIN, GESTURE_PAN, GESTURE_END, GESTURE_ABORT):
+            self.trace("action {} ({:.1f},{:.1f}) dragging={}".format(
+                code, action.getAmount1(), action.getAmount2(), self.dragging))
+        if code in (MOUSE_DRAG, GESTURE_BEGIN, GESTURE_PAN):
+            self.pointer_drag(action)
+        elif code == DOUBLE_CLICK:
             try:
                 control = self.view.getFocusId()
             except RuntimeError:

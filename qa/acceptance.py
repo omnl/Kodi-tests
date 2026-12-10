@@ -21,7 +21,7 @@ MEDIA = Path.home() / "media"
 RESULTS = Path.home() / "results"
 PROPS = [
     "View", "Title", "Heading", "Locked", "Page", "PinStep", "Transport",
-    "Scrubbing", "PreviewKind", "PreviewTime", "PreviewPercent", "PreviewImage", "SeekFeedback", "SeekSide",
+    "Scrubbing", "PreviewKind", "PreviewTime", "PreviewPercent", "PreviewImage", "SeekFeedback", "SeekSide", "SeekInput",
     *(f"Entry.{i}" for i in range(6))
 ]
 ADMIN = (1148, 52)
@@ -156,30 +156,33 @@ def assert_scope(kind, title, allowed, after_restart=False):
     screenshot(f"{kind}-restricted{suffix}", title)
 
 
-def is_playing(title):
+def is_playing(title, expected_file=None):
     for player in rpc("Player.GetActivePlayers"):
         if player["type"] == "video":
-            item = rpc("Player.GetItem", playerid=player["playerid"], properties=["title"])["item"]
-            if item.get("title") == title:
-                return True
+            item = rpc("Player.GetItem", playerid=player["playerid"], properties=["title", "file"])["item"]
+            if expected_file:
+                return item.get("file") == expected_file
+            return item.get("title") == title
     return False
 
 
-def start_external(kind, title):
+def start_external(kind, title, by_file=False):
     collection = "Movies" if kind == "movie" else "Episodes"
-    result = rpc("VideoLibrary.Get" + collection, properties=["title"])
+    result = rpc("VideoLibrary.Get" + collection, properties=["title", "file"])
     row, = [row for row in result[collection.lower()] if row.get("title") == title]
-    rpc("Player.Open", item={kind + "id": row[kind + "id"]})
+    item = {"file": row["file"]} if by_file else {kind + "id": row[kind + "id"]}
+    rpc("Player.Open", item=item)
+    return row["file"]
 
 
-def external_player(kind, title, locked):
-    start_external(kind, title)
-    wait_for("external media identity " + title, lambda: is_playing(title))
+def external_player(kind, title, locked, by_file=False):
+    filename = start_external(kind, title, by_file=by_file)
+    wait_for("external media identity " + title, lambda: is_playing(title, filename))
     # The guard can take an observation tick to reject an item. Verify the allowed
     # replacement remains playing and is titled in the actual touch transport.
     expect(View="player", Heading=title, Locked=locked)
     time.sleep(.8)
-    assert is_playing(title), title
+    assert is_playing(title, filename), title
 
 
 def show_transport():
@@ -215,14 +218,25 @@ def assert_preview_pixels(name, state, channel):
     assert read.replace(" ", "") == state["PreviewTime"], (name, read, state["PreviewTime"])
 
 
+def drag_timeline(start, end):
+    command = ["xdotool"]
+    for step in range(1, 13):
+        x = round(start + (end - start) * step / 12)
+        command.extend(["mousemove", str(x), "596", "sleep", ".045"])
+    subprocess.run(command, check=True)
+
+
 def test_scrub(player_value):
     before = player_value("percentage")
     previous_frame = None
-    subprocess.run(["xdotool", "mousemove", "640", "596", "mousedown", "1"], check=True)
+    previous_x = 640
+    subprocess.run(["xdotool", "mousemove", "640", "596", "sleep", ".12", "mousedown", "1",
+                    "sleep", ".12"], check=True)
     try:
         for fraction, channel in ((.30, 0), (.70, 2)):
             x = round(52 + 1176 * fraction)
-            subprocess.run(["xdotool", "mousemove", str(x), "596"], check=True)
+            drag_timeline(previous_x, x)
+            previous_x = x
 
             def at_target():
                 state = observe()
@@ -243,6 +257,10 @@ def test_scrub(player_value):
             assert_preview_pixels(name, state, channel)
             assert abs(player_value("percentage") - before) <= 1, "Position changed before release"
             event("held-scrub-frame", position=seconds, percent=state["PreviewPercent"])
+    except Exception:
+        event("scrub-failure-before-release", **observe())
+        screenshot("scrub-failure-before-release")
+        raise
     finally:
         subprocess.run(["xdotool", "mouseup", "1"], check=True)
     expect(View="player", Scrubbing="false")
@@ -254,15 +272,22 @@ def test_live_preview(player_value):
     # Without an index, the moving thumbnail uses Kodi's own video decoder.
     tap(1140, 649)
     wait_for("pause before live scrub", lambda: player_value("speed") == 0)
-    subprocess.run(["xdotool", "mousemove", "640", "596", "mousedown", "1"], check=True)
+    previous_x = 640
+    subprocess.run(["xdotool", "mousemove", "640", "596", "sleep", ".12", "mousedown", "1",
+                    "sleep", ".12"], check=True)
     try:
         for x, fraction, channel in ((405, .30, 0), (875, .70, 2)):
-            subprocess.run(["xdotool", "mousemove", str(x), "596"], check=True)
+            drag_timeline(previous_x, x)
+            previous_x = x
             expect(View="player", Scrubbing="true", PreviewKind="live")
             wait_for("live preview seek", lambda: abs(player_value("percentage") - fraction * 100) < 4)
             name = f"live-scrub-{round(fraction * 100)}"
             screenshot(name)
             assert_preview_pixels(name, observe(), channel)
+    except Exception:
+        event("scrub-failure-before-release", **observe())
+        screenshot("scrub-failure-before-release")
+        raise
     finally:
         subprocess.run(["xdotool", "mouseup", "1"], check=True)
     expect(View="player", Scrubbing="false")
@@ -390,7 +415,7 @@ def test(kodi):
     wait_for("double tap left -10 seconds", lambda: abs(player_value("percentage") - before_double_tap) < 3)
     show_transport()
     screenshot("02-movie-playback")
-    external_player("movie", "Paper Boats", "true")
+    external_player("movie", "Paper Boats", "true", by_file=True)
     show_transport()
     screenshot("external-set-replacement", "Paper")
     test_live_preview(player_value)

@@ -1,6 +1,7 @@
 """Direct-hit Kodi controls, scoped navigation, PIN entry and embedded playback."""
 
 import time
+from pathlib import Path
 
 import xbmc
 import xbmcgui
@@ -57,6 +58,7 @@ class Browser(xbmcgui.WindowXMLDialog):
         self.surface_check_at = time.monotonic() + 2
         self.hidden_since = None
         self.props = {}
+        self.trace_inputs = (Path(profile) / "input-trace.flag").is_file()
         self.touch_player = PlayerControls(self)
         self.home.clearProperty("tacto.unlocked")
 
@@ -300,6 +302,12 @@ class Browser(xbmcgui.WindowXMLDialog):
     def update_play_label(self):
         self.put("PlayLabel", "Fortsetzen" if xbmc.getCondVisibility("Player.Paused") else "Pause")
 
+    def poll_interval(self):
+        if self.mode == "player" and (self.touch_player.dragging or self.touch_player.pending_side is not None
+                                      or self.props.get("Transport") == "true"):
+            return 1 / 30
+        return 0.15
+
     def tick(self):
         now = time.monotonic()
         if now >= self.surface_check_at:
@@ -369,7 +377,8 @@ class Browser(xbmcgui.WindowXMLDialog):
                 self.player.pause()
                 self.show_transport()
             elif control == 43:
-                self.touch_player.move_slider()
+                self.put("SeekInput", "slider")
+                self.touch_player.slider_event()
             elif control in (44, 45):
                 self.touch_player.jump(-10 if control == 44 else 10)
         elif self.mode == "error" and control == 25:

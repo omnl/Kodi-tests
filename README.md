@@ -17,7 +17,7 @@ Adamsbuilds’ [Rotary](https://adamsbuilds.github.io/repo/) diente als Gestaltu
 
 ## Touch-Player
 
-Tippen ins Bild blendet die Wiedergabesteuerung ein. Ein Doppeltipp links springt zehn Sekunden zurück, rechts zehn Sekunden vor. Für beide Sprungrichtungen gibt es auch sichtbare Tasten.
+Tippen ins Bild blendet die Wiedergabesteuerung ein. Ein Doppeltipp links springt zehn Sekunden zurück, rechts zehn Sekunden vor. Für beide Sprungrichtungen gibt es auch sichtbare Tasten. Die Trefferfläche der Zeitleiste ist 52 Einheiten hoch, obwohl die sichtbare Linie nur 6 Einheiten misst (Skin-Raster 1280 × 720). Damit lässt sich die Zeitleiste auch oberhalb und unterhalb der Linie greifen. Die Gestaltung orientiert sich an [YouTubes mobiler Zeitnavigation](https://support.google.com/youtube/answer/12825599?hl=de) und an [Androids Empfehlungen für zugängliche Bedienelemente](https://developer.android.com/guide/topics/ui/accessibility/apps).
 
 Beim Ziehen des Zeitbalkens folgen Vorschaubild und Zielzeit dem Finger. Beim Loslassen übernimmt der Player die Zielposition. Für eine durchsuchbare Datei ohne vorbereitete Bilder verwendet Tacto den laufenden Kodi-Decoder. Bei einem Medium mit Vorschaubildern kann die Wiedergabe während der Vorschau an der bisherigen Stelle weiterlaufen. Streams unterstützen die Zeitleiste, soweit ihr Kodi-Player das Suchen ermöglicht.
 
@@ -30,6 +30,12 @@ python3 tools/generate_previews.py --interval 5 "/medien/Mein Film.mkv"
 ### Wiedergabe aus einer Fernsteuerung
 
 Tacto erkennt laufende Videos auch nach einem normalen Kodi-Aufruf wie `Player.Open`. Die Fernsteuerung kann über dieselbe Kodi-Sitzung pausieren, suchen, den Titel wechseln oder stoppen. Tacto übernimmt Titel und Wiedergabeposition des aktiven Players.
+
+Beispiel für einen bereits eingerichteten Kodi-Client (42 ist eine beispielhafte Episoden-ID aus der Kodi-Bibliothek):
+
+```json
+{"jsonrpc": "2.0", "id": 1, "method": "Player.Open", "params": {"item": {"episodeid": 42}}}
+```
 
 Innerhalb eines gesperrten Bereichs prüft Tacto die Kodi-Bibliothekszuordnung auch für extern gestartete Videos. Ein direkter Dateipfad ohne Medien-ID muss mit einem Bibliothekseintrag im Bereich übereinstimmen. Kodis native JSON-RPC-Schnittstelle führt eingehende Befehle selbst aus. Der Tacto-Hintergrunddienst prüft eine bereits gestartete Wiedergabe und stoppt fremde Inhalte. Dabei kann kurz ein fremdes Bild erscheinen oder Ton hörbar werden. Ein Gerät mit strenger Inhaltsfreigabe sollte den nativen Kodi-Fernzugriff nur vertrauenswürdigen Clients zugänglich machen.
 
