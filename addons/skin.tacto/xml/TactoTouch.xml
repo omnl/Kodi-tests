@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <includes>
-  <expression name="TactoVideoInfo">Window.IsActive(videos) + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons) | Container.Content(episodes) | Container.Content(sets) | Container.Content(musicvideos)] + !String.IsEmpty(ListItem.DBID)</expression>
+  <expression name="TactoVideoInfo">Window.IsActive(videos) + !$EXP[infodialog_active] + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons) | Container.Content(episodes) | Container.Content(sets) | Container.Content(musicvideos)] + !String.IsEmpty(ListItem.DBID)</expression>
   <include name="TactoHeaderButton">
     <definition>
       <control type="radiobutton" id="$PARAM[id]">

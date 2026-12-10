@@ -49,3 +49,43 @@ class NativeKioskTests(unittest.TestCase):
         self.dialog.numeric.assert_not_called()
         self.xbmc.executebuiltin.assert_not_called()
         self.home.setProperty.assert_not_called()
+
+
+class PlaybackHandoffTests(unittest.TestCase):
+    def setUp(self):
+        self.xbmc = Mock()
+        self.xbmc.Monitor = object
+        self.xbmc.getSkinDir.return_value = "skin.tacto"
+        self.visible, self.native_dialog = True, False
+        self.xbmc.getCondVisibility.side_effect = lambda condition: (
+            self.native_dialog if condition.startswith("System.HasActiveModalDialog") else self.visible)
+        self.props = {"Tacto.TouchHandoff": "true"}
+        self.home = Mock()
+        self.home.getProperty.side_effect = lambda key: self.props.get(key, "")
+        self.home.clearProperty.side_effect = lambda key: self.props.pop(key, None)
+        with patch.dict(sys.modules, {"xbmc": self.xbmc, "xbmcgui": Mock(),
+                                      "xbmcvfs": Mock(), "xbmcaddon": Mock()}), \
+                patch.object(sys, "path", [str(SCRIPT), *sys.path]):
+            self.monitor = importlib.import_module("service").SkinMonitor(self.home)
+
+    def test_stop_then_new_fullscreen_video_reopens_controls_once_after_native_dialog(self):
+        self.monitor.onNotification("xbmc", "Player.OnStop", "{}")
+        self.monitor.onNotification("xbmc", "Player.OnAVStart", "{}")
+        self.assertNotIn("Tacto.TouchHandoff", self.props)
+        self.native_dialog = True
+        self.monitor.handle_start()
+        self.xbmc.executebuiltin.assert_not_called()
+        self.native_dialog = False
+        self.monitor.handle_start()
+        self.monitor.handle_start()
+        self.xbmc.executebuiltin.assert_called_once_with("RunScript(script.tacto,player)")
+
+    def test_seek_resume_and_windowed_video_do_not_interrupt_native_controls(self):
+        for method in ("Player.OnResume", "Player.OnSeek", "Player.OnAVChange"):
+            self.monitor.onNotification("xbmc", method, "{}")
+            self.monitor.handle_start()
+        self.assertEqual("true", self.props["Tacto.TouchHandoff"])
+        self.visible = False
+        self.monitor.onNotification("xbmc", "Player.OnAVStart", "{}")
+        self.monitor.handle_start()
+        self.xbmc.executebuiltin.assert_not_called()

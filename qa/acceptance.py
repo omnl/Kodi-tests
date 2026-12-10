@@ -333,7 +333,10 @@ def label(name):
 
 
 def native_window(name, *parameters):
-    rpc("GUI.ActivateWindow", window=name, parameters=list(parameters))
+    target = {"window": name}
+    if parameters:
+        target["parameters"] = list(parameters)
+    rpc("GUI.ActivateWindow", **target)
     wait_for(name, lambda: active(f"Window.IsActive({name})"))
 
 
@@ -362,6 +365,13 @@ def provision(kodi):
     wait_for("sample films", lambda: len(rpc("VideoLibrary.GetMovies").get("movies", [])) == 8, 100)
     wait_for("sample episodes", lambda: len(rpc("VideoLibrary.GetEpisodes").get("episodes", [])) == 4, 100)
     wait_for("completed library scan", lambda: not active("Library.IsScanningVideo"))
+    # Estuary chooses the home widgets when the window XML is loaded. Boot
+    # the now-indexed profile just as the operator's provisioned VM will.
+    kodi.stop()
+    kodi.start("skin.tacto")
+    expect_native_home()
+    wait_for("populated native posters on home", lambda: active("Integer.IsGreater(Container(5200).NumItems,0)")
+             and label("Container(5200).ListItem.Art(poster)"), 35)
 
 
 def test_movie_information():
@@ -467,6 +477,9 @@ def test_kiosk(kodi):
     # still work, including standard external Player.Open calls.
     native_window("videos", "videodb://tvshows/titles/")
     wait_for("TV library with kiosk on", lambda: active("Container.Content(tvshows)"))
+    rpc("GUI.ActivateWindow", window="skinsettings")
+    wait_for("kiosk closes editing settings", lambda: active("Window.IsActive(home)") and
+             not active("Window.IsActive(skinsettings)"))
     start_external("episode", "Summer Rain")
     wait_for("episode in kiosk", lambda: is_playing("Summer Rain"))
     time.sleep(2)

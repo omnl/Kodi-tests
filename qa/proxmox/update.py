@@ -113,7 +113,7 @@ def main():
     with closing(Channel(qga)) as agent, closing(Channel(work / "qmp", qmp=True)) as qmp:
         wait_window(agent, 10000)
         expect(agent, Guarded="false")
-        wait_screen(qmp, results, "migrated", ["movies", "music"])
+        wait_screen(qmp, results, "migrated", ["movies", "music"], sidebar=True)
         assert kodi_rpc(agent, "VideoLibrary.GetMovieDetails", movieid=movie,
                         properties=["userrating"])["moviedetails"]["userrating"] == 8
         # A former movie-set lock is retired. Opt in to the new lock separately.

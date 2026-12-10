@@ -92,12 +92,19 @@ def customize_skin(directory: Path):
         elif name == "SkinSettings":
             patch_settings(root)
         elif name == "Home":
+            # The distribution snapshot includes a Debian-only image. Kodi
+            # supplies the actual vendor logo separately on each platform.
+            for parent in root.iter("control"):
+                for image in parent.findall("control[@type='image']"):
+                    if image.findtext("texture") == "from-debian-logo.png":
+                        parent.remove(image)
             for include in root.findall(".//include[@content='IconButton']"):
                 action = include.find("param[@name='onclick']")
                 if action is not None and action.get("value") == "ActivateWindow(settings)":
                     ET.SubElement(include, "param", name="visible", value=NORMAL)
         elif name == "VideoFullScreen":
             add(root, "onload", PLAYER, condition=VIDEO + " + !String.IsEqual(Window(Home).Property(Tacto.TouchHandoff),true)")
+            add(root, "onunload", "ClearProperty(Tacto.TouchHandoff,home)")
         elif name == "VideoOSD":
             patch_video_osd(root)
         elif name == "DialogVideoInfo":

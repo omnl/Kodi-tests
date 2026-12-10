@@ -116,7 +116,7 @@ def verify_playback(agent, qmp, results):
     raise TimeoutError(f"Moon Harbour did not advance by 3 seconds; first sample={first}")
 
 
-def wait_screen(qmp, directory, stem, terms):
+def wait_screen(qmp, directory, stem, terms, *, sidebar=False):
     deadline = time.monotonic() + 75
     words = {}
     ocr_env = {**os.environ, "OMP_THREAD_LIMIT": "1"}
@@ -125,14 +125,26 @@ def wait_screen(qmp, directory, stem, terms):
         image = directory / f"console-{stem}.png"
         while time.monotonic() < deadline:
             qmp.command("screendump", filename=str(raw))
+            ocr_image = image
+            left = top = 0
+            scale = 1
             with Image.open(raw) as frame:
                 size = frame.size
                 frame.save(image)
+                if sidebar:
+                    # Exclude icons to the left and duplicate widget labels to
+                    # the right. Upscale the displayed menu text for the OCR.
+                    width, height = size
+                    left, top = width // 20, height // 6
+                    region = frame.crop((left, top, width // 5, height * 19 // 20)).convert("L")
+                    scale = 2
+                    ocr_image = Path(temp) / "sidebar.png"
+                    region.resize((region.width * scale, region.height * scale)).save(ocr_image)
             # QEMU and OCR share a hosted CPU. Keep the original screen deadline
             # and retry a slow read of the display without sending another click.
             try:
                 output = subprocess.check_output(
-                    ["tesseract", str(image), "stdout", "--psm", "11", "tsv"],
+                    ["tesseract", str(ocr_image), "stdout", "--psm", "11", "tsv"],
                     stderr=subprocess.DEVNULL, timeout=min(20, max(1, deadline - time.monotonic())),
                     env=ocr_env, text=True,
                 )
@@ -143,8 +155,8 @@ def wait_screen(qmp, directory, stem, terms):
             for row in csv.DictReader(io.StringIO(output), delimiter="\t"):
                 if row["text"]:
                     word = row["text"].casefold()
-                    point = (int(row["left"]) + int(row["width"]) // 2,
-                             int(row["top"]) + int(row["height"]) // 2)
+                    point = (left + (int(row["left"]) + int(row["width"]) // 2) // scale,
+                             top + (int(row["top"]) + int(row["height"]) // 2) // scale)
                     # A home widget can repeat a sidebar label. Click the sidebar.
                     words[word] = min(point, words.get(word, point))
             if all(term in words for term in terms):
@@ -177,7 +189,7 @@ def wait_window(agent, wanted):
 def native_movie(agent, qmp, results):
     kodi_rpc(agent, "Input.Home")
     wait_window(agent, 10000)
-    size, words = wait_screen(qmp, results, "home", ["movies", "music"])
+    size, words = wait_screen(qmp, results, "home", ["movies", "music"], sidebar=True)
     click(qmp, size, words["movies"])
     wait_window(agent, 10025)
 
@@ -206,7 +218,7 @@ def native_movie(agent, qmp, results):
     verify_playback(agent, qmp, results)
     kodi_rpc(agent, "Input.Home")
     wait_window(agent, 10000)
-    wait_screen(qmp, results, "return", ["movies", "music"])
+    wait_screen(qmp, results, "return", ["movies", "music"], sidebar=True)
 
 
 def main():

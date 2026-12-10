@@ -93,6 +93,11 @@ def prepare(archives, work):
     rpc('VideoLibrary.Scan', showdialogs=False)
     wait_for('eight fixture movies', lambda: len(rpc('VideoLibrary.GetMovies').get('movies', [])) == 8, 120)
     wait_for('four fixture episodes', lambda: len(rpc('VideoLibrary.GetEpisodes').get('episodes', [])) == 4, 120)
+    wait_for('the complete fixture scan', lambda: not condition('Library.IsScanningVideo'), 120)
+    # The initial home widgets were created against an empty media database.
+    # Boot again to exercise the normal already-indexed client.
+    stop()
+    start()
 
 
 class TouchSmoke:
@@ -115,20 +120,26 @@ class TouchSmoke:
         wait_for(f'Kodi window {number}', lambda: condition(f'Window.IsVisible({number})'), 30)
         self.log('window', id=number)
 
-    def capture(self, name, *, word=None, left=None):
+    def capture(self, name, *, word=None, sidebar=False):
         """Find rendered text (optionally in the native sidebar) and return its centre."""
         path = self.output / f'{name}.png'
         def visible_text():
             with path.open('wb') as image:
                 adb('exec-out', 'screencap', '-p', stdout=image)
+            recognition = path
             with Image.open(path) as image:
                 assert image.size == (1280, 720), image.size
                 if image.convert('L').entropy() < .7:
                     return False
+                if word and sidebar:
+                    # Isolate the sidebar text from the icons and active cyan row.
+                    crop = image.crop((65, 158, 295, 699)).convert('L').resize((460, 1082))
+                    recognition = self.output / f'{name}-sidebar.png'
+                    crop.point(lambda value: 0 if value > 160 else 255).save(recognition)
             if word is None:
                 return True
             tsv = subprocess.check_output(
-                ['tesseract', str(path), 'stdout', '--psm', '11', 'tsv'],
+                ['tesseract', str(recognition), 'stdout', '--psm', '6' if sidebar else '11', 'tsv'],
                 stderr=subprocess.DEVNULL, text=True, timeout=12,
             )
             (self.output / f'{name}.tsv').write_text(tsv)
@@ -136,8 +147,8 @@ class TouchSmoke:
                 if row['text'].casefold().strip('.,:') != word.casefold():
                     continue
                 x = int(row['left']) + int(row['width']) // 2
-                if left is None or x <= left:
-                    return x, int(row['top']) + int(row['height']) // 2
+                y = int(row['top']) + int(row['height']) // 2
+                return (65 + x // 2, 158 + y // 2) if sidebar else (x, y)
             return False
         return wait_for(f'{name} rendered {word or "Kodi"}', visible_text, 25)
 
@@ -158,13 +169,13 @@ class TouchSmoke:
         wait_for('optional kiosk enabled', lambda: condition('Skin.HasSetting(kioskmode)'))
         rpc('GUI.ActivateWindow', window='home')
         self.window(10000)
-        self.capture('07-kiosk-home', word='Movies', left=340)
+        self.capture('07-kiosk-home', word='Movies', sidebar=True)
         stop()
         start()
         self.window(10000)
         assert condition('Skin.HasSetting(kioskmode)'), 'enabled kiosk lost on restart'
         # An active kiosk can still browse the complete native library.
-        self.tap(*self.capture('08-kiosk-restarted', word='Movies', left=340))
+        self.tap(*self.capture('08-kiosk-restarted', word='Movies', sidebar=True))
         self.window(10025)
         self.tap(1247, 33)
         self.enter_pin()
@@ -178,7 +189,7 @@ class TouchSmoke:
         movies = rpc('VideoLibrary.GetMovies', properties=['plot', 'art', 'title', 'genre'])['movies']
         catalog = {m['title']: m for m in movies}
         # Start with an unfocused category. Choose the real menu, not a movie widget.
-        tv = self.capture('01-home', word='shows', left=340)
+        tv = self.capture('01-home', word='shows', sidebar=True)
         selected = label('Container(9000).ListItem.Label')
         assert selected.casefold() != 'tv shows', f'TV shows already selected on first boot: {selected}'
         self.log('single-tap-home', previously_selected=selected, target='TV shows')
@@ -188,7 +199,12 @@ class TouchSmoke:
         self.capture('02-tv-library')
         shell('input', 'keyevent', 'KEYCODE_BACK')
         self.window(10000)
-        self.tap(*self.capture('03-home-movies', word='Movies', left=340))
+        # Estuary brings the previous category to the first visible row.
+        # 'Movies' is immediately above 'TV shows' in the native fixed list.
+        rpc('Input.Up')
+        wait_for('Movie category scrolled into view',
+                 lambda: label('Container(9000).ListItem.Label').casefold() == 'movies')
+        self.tap(*self.capture('03-home-movies', word='Movies', sidebar=True))
         self.window(10025)
         wait_for('standard movie library', lambda: condition('Container.Content(movies)'))
         # The default library view can focus '..' or a film-set item initially.
