@@ -5,7 +5,7 @@ base=/opt/tacto/deploy/proxmox/console
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
     xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-video-vesa \
-    xserver-xorg-video-fbdev xinit xauth x11-xserver-utils xdotool \
+    xserver-xorg-video-fbdev xinit xauth x11-utils x11-xserver-utils xdotool openbox \
     tigervnc-viewer tigervnc-tools
 if ! getent passwd tacto-screen >/dev/null; then
     useradd --system --user-group --no-create-home --home-dir /nonexistent \
