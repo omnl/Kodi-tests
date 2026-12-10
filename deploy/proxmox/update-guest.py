@@ -83,9 +83,10 @@ def stop():
     run(*COMPOSE, "stop", "kodi")
 
 
-def start():
-    # Start the provisioned container with its original image and named volume.
-    run(*COMPOSE, "start", "kodi")
+def start(versions=None, locked=None):
+    # Verify Kodi and its guard before reopening the graphical console.
+    run(*COMPOSE, "up", "-d", "--no-build", "--no-recreate", "--wait", "--wait-timeout", "150", "kodi")
+    wait_for_tacto(versions, locked)
     run("systemctl", "start", CONSOLE)
 
 
@@ -119,8 +120,7 @@ def recover(home, work):
                 exchange(addons, work / "addons")
             if userdata.stat().st_ino != before["userdata_backup_inode"]:
                 exchange(userdata, work / "userdata")
-            start()
-            wait_for_tacto(before["versions"], before["locked"])
+            start(before["versions"], before["locked"])
         else:
             # Interrupted during staging, before either live directory was changed.
             start()
@@ -167,8 +167,7 @@ def update(revision):
         write_atomic(work / "snapshot.json", json.dumps({"versions": versions, "locked": locked,
                      "addons_inode": addons.stat().st_ino, "userdata_backup_inode": (work / "userdata").stat().st_ino}))
         exchange(addons, work / "addons")
-        start()
-        wait_for_tacto({addon: value[1] for addon, value in entries.items()}, locked)
+        start({addon: value[1] for addon, value in entries.items()}, locked)
         write_atomic(work / "committed", revision)
     except BaseException:
         recover(home, work)

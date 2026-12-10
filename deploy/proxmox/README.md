@@ -34,7 +34,7 @@ git checkout --detach FETCH_HEAD &&
 bash deploy/proxmox/update-addons.sh
 ```
 
-Der letzte Befehl aktualisiert `script.tacto` und `skin.tacto` über den Guest Agent in VM 9210. Kodi startet dabei kurz neu. Bibliothek, Wiedergabestände, Einstellungen, Kiosk-Bereich und PIN liegen im vorhandenen Profil. Nach der Erfolgsmeldung kannst du **VM 9210 → Konsole** wieder öffnen. Dieser Weg funktioniert auch für die früheren Test-VMs ohne SSH-Zugang.
+Der letzte Befehl aktualisiert `script.tacto` und `skin.tacto` über den Guest Agent in VM 9210. Kodi startet dabei kurz neu. Bibliothek, Wiedergabestände, Einstellungen, Kiosk-Bereich und PIN liegen im vorhandenen Profil. Der Updater prüft die geladenen Versionen und den Kiosk-Status. Schlägt die Aktivierung fehl, stellt er den vorherigen Stand wieder her. Nach der Erfolgsmeldung kannst du **VM 9210 → Konsole** wieder öffnen. Dieser Weg funktioniert auch für die früheren Test-VMs ohne SSH-Zugang.
 
 Bei einer abweichenden VM-ID ergänze `--vmid`. Mit `--revision` kannst du einen bestimmten lokalen Commit oder Release-Tag als Paketquelle wählen. So spielst du bei Bedarf auch den vorherigen getesteten Stand wieder ein. Für einen Tag zuerst `git fetch origin --tags` ausführen. Beispiel für einen bereits eingerichteten Testgast mit anderer ID und dem früheren getesteten Stand:
 
