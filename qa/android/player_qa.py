@@ -68,7 +68,7 @@ def preview_state():
 def at_held_target(state, kind, target):
     if state['View'] != 'player' or state['Scrubbing'] != 'true' or state['PreviewKind'] != kind:
         return False
-    if not state['PreviewTime'] or not state['PreviewPercent'] or (kind == 'frame' and not state['PreviewImage']):
+    if not state['PreviewTime'] or not state['PreviewPercent'] or not state['PreviewImage']:
         return False
     # Input injection can be acknowledged before Kodi consumes the held samples.
     return abs(float(state['PreviewPercent']) - target) <= 0.25
@@ -98,9 +98,10 @@ def capture_held_preview(ui, adb, kind, target, duration):
             rgb = image.convert('RGB')
             # A fullscreen decoded frame can contain the same colour as the
             # thumbnail. Check both sides of its caption card are visible too.
-            card = [rgb.getpixel((left + offset, 550)) for offset in (25, 240)]
+            card = [rgb.getpixel((left + offset, y)) for offset, y in ((5, 450), (25, 550), (240, 550))]
             last['preview_card'] = card
-            if any(max(pixel) > 90 for pixel in card):
+            if any(max(abs(value - expected) for value, expected in zip(pixel, (27, 39, 51))) > 12
+                   for pixel in card):
                 return None
             patch = rgb.crop((left + 45, 408, left + 57, 420))
             red, green, blue = ImageStat.Stat(patch).mean

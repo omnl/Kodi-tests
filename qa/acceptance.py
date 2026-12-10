@@ -183,7 +183,7 @@ def capture_held_preview(name, fraction, kind, channel):
         state = observe()
         if state["View"] != "player" or state["Scrubbing"] != "true" or state["PreviewKind"] != kind:
             return None
-        if not state["PreviewTime"] or not state["PreviewPercent"] or (kind == "frame" and not state["PreviewImage"]):
+        if not all(state[field] for field in ("PreviewTime", "PreviewPercent", "PreviewImage")):
             return None
         if abs(float(state["PreviewPercent"]) - 100 * fraction) > .25:
             return None

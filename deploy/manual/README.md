@@ -4,10 +4,12 @@ Nach dem [Start der Proxmox-VM](../proxmox/README.md) in der Weboberfläche die 
 
 | Was prüfen? | Bedienung | Erwartetes Ergebnis |
 | --- | --- | --- |
-| Normale Bibliothek | Auf der Kodi-Startseite Filme oder Serien öffnen. Über das Kontextmenü **Informationen** öffnen. | Die Kodi-Informationsansicht zeigt die Metadaten und vorhandenen Grafiken des gewählten Titels. |
+| Normale Bibliothek | Auf der Kodi-Startseite Filme oder Serien öffnen. Einen Titel auswählen und oben auf **ⓘ** tippen. | Die Kodi-Informationsansicht zeigt die Metadaten und vorhandenen Grafiken des gewählten Titels. |
 | Freie Navigation | Von einem Filmset zurück bis zum Hauptmenü gehen, dann Bluey und eine Staffel öffnen. | Das Kodi-Hauptmenü und die übrigen Bibliotheksbereiche sind erreichbar. |
 | Optionaler Kiosk | Unter **Skin konfigurieren → Allgemein** den Kiosk aktivieren und eine PIN festlegen. Verschiedene Bibliotheksbereiche öffnen. Danach oben das Schloss antippen. | Der Kiosk schützt die Einstellungen. Die PIN schaltet ihn wieder aus. |
 | Zeitvorschau | Moon Harbour abspielen, die Zeitleiste über die Mitte ziehen und loslassen. Mit Paper Boats wiederholen. | Vorschau und Zielzeit folgen dem Zeiger. Moon Harbour hat vorbereitete Bilder. Für Paper Boats liefert Kodi das Bild vom Decoder. |
+
+Bei einem Update bleibt die vorhandene Testbibliothek erhalten. Manche Beispieltitel der Version 0.1 enthalten nur Titel und Jahr. Handlung, Besetzung und Fanart lassen sich mit einem entsprechend gepflegten Titel aus einer eigenen Kodi-Quelle oder mit der Beispielbibliothek einer frischen 0.2-VM prüfen.
 
 ## Ein Video per JSON-RPC starten
 

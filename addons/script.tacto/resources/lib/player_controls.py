@@ -52,6 +52,7 @@ class PlayerControls:
         self.last_percent = None
         self.kind = ""
         self.last_slider_sync = 0.0
+        self.capture_events = set()
         self.capture = None
         self.capture_due = 0.0
         self.media_path = None
@@ -84,6 +85,7 @@ class PlayerControls:
             self.capture.close()
             self.capture = None
         self.capture_due = 0.0
+        self.capture_events.clear()
         self.drag_origin = self.drag_file = None
         self.kind = ""
         self.last_percent = None
@@ -180,6 +182,8 @@ class PlayerControls:
         if not self.drag_file or self.media_path and self.drag_file != self.media_path:
             self.trace("drag rejected: missing or changed decoder identity")
             return False
+        self.capture_supported = not (xbmc.getCondVisibility("System.Platform.Android") and
+                                      xbmc.getInfoLabel("Player.Process(pixformat)").casefold() == "surface")
         self.drag_origin = player.getTime()
         self.pending_side = None
         self.live_due = 0
@@ -316,7 +320,7 @@ class PlayerControls:
                     self.capture_due = now + .06
                 except RuntimeError:
                     self.finish_drag(cancel=True)
-            elif self.kind == "live" and self.live_last == self.target and now >= self.capture_due:
+            elif self.kind == "live" and self.live_last is not None and now >= self.capture_due:
                 self.capture_due = now + FRAME_INTERVAL
                 self.capture_frame()
         elif now >= self.last_slider_sync and self.view.home.getProperty("Tacto.Transport") == "true":
@@ -328,9 +332,25 @@ class PlayerControls:
             except RuntimeError:
                 pass
 
+    def trace_capture(self, event, position, detail=""):
+        if self.view.trace_inputs and event not in self.capture_events:
+            self.capture_events.add(event)
+            self.trace(f"live capture {event}: pointer={self.target:.2f}, seek={self.live_last:.2f}, "
+                       f"decoder={position:.2f} {detail}")
+
     def capture_frame(self):
+        position = 0.0
         try:
-            if abs(self.view.player.getTime() - self.target) > 1.5:
+            # The finger can move before the coalesced seek catches up. Show the
+            # most recent decoded target during the gesture, including in motion.
+            position = self.view.player.getTime()
+            if not self.capture_supported:
+                # MediaCodec Surface decodes outside the GUI framebuffer. Kodi 21
+                # implements this renderer's capture as a no-op. Never read it.
+                self.trace_capture("unavailable-surface", position)
+                return
+            if abs(position - self.live_last) > 1.5:
+                self.trace_capture("waiting-for-seek", position)
                 return
             if self.capture is None:
                 import xbmcvfs
@@ -338,7 +358,11 @@ class PlayerControls:
             path = self.capture.frame()
             if path and self.current_file() == self.drag_file:
                 self.view.put("PreviewImage", path)
+                self.trace_capture("published-frame", position)
+            elif not self.capture.serial:
+                self.trace_capture("waiting-for-renderer", position)
         except (OSError, RuntimeError, ValueError) as error:
+            self.trace_capture("error", position, type(error).__name__)
             if not self.reported_error:
                 xbmc.log(f"[Tacto] Decoder preview is unavailable: {error}", xbmc.LOGWARNING)
                 self.reported_error = True

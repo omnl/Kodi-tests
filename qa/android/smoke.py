@@ -120,8 +120,8 @@ class TouchSmoke:
         wait_for(f'Kodi window {number}', lambda: condition(f'Window.IsVisible({number})'), 30)
         self.log('window', id=number)
 
-    def capture(self, name, *, word=None, sidebar=False):
-        """Find rendered text (optionally in the native sidebar) and return its centre."""
+    def capture(self, name, *, word=None, sidebar=False, row_box=None):
+        """Save the screen and locate text inside the requested native control."""
         path = self.output / f'{name}.png'
         def visible_text():
             with path.open('wb') as image:
@@ -136,10 +136,16 @@ class TouchSmoke:
                     crop = image.crop((65, 158, 295, 699)).convert('L').resize((460, 1082))
                     recognition = self.output / f'{name}-sidebar.png'
                     crop.point(lambda value: 0 if value > 160 else 255).save(recognition)
+                elif row_box:
+                    crop = image.crop(row_box).convert('L')
+                    crop = crop.resize((crop.width * 3, crop.height * 3))
+                    recognition = self.output / f'{name}-row.png'
+                    crop.point(lambda value: 0 if value > 165 else 255).save(recognition)
             if word is None:
                 return True
+            mode = '7' if row_box else ('6' if sidebar else '11')
             tsv = subprocess.check_output(
-                ['tesseract', str(recognition), 'stdout', '--psm', '6' if sidebar else '11', 'tsv'],
+                ['tesseract', str(recognition), 'stdout', '--psm', mode, 'tsv'],
                 stderr=subprocess.DEVNULL, text=True, timeout=12,
             )
             (self.output / f'{name}.tsv').write_text(tsv)
@@ -148,6 +154,8 @@ class TouchSmoke:
                     continue
                 x = int(row['left']) + int(row['width']) // 2
                 y = int(row['top']) + int(row['height']) // 2
+                if row_box:
+                    return row_box[0] + x // 3, row_box[1] + y // 3
                 return (65 + x // 2, 158 + y // 2) if sidebar else (x, y)
             return False
         return wait_for(f'{name} rendered {word or "Kodi"}', visible_text, 25)
@@ -162,10 +170,8 @@ class TouchSmoke:
     def kiosk(self):
         rpc('GUI.ActivateWindow', window='skinsettings')
         self.window(10035)
-        wait_for('labelled native kiosk control', lambda: condition('Control.IsVisible(19200)')
-                 and label('Control.GetLabel(19200)') == 'Kiosk mode')
-        self.capture('06-skin-settings')
-        self.tap(667, 117)
+        wait_for('native kiosk control', lambda: condition('Control.IsVisible(19200)'))
+        self.tap(*self.capture('06-skin-settings', word='Kiosk', row_box=(320, 90, 530, 137)))
         self.enter_pin()
         self.enter_pin()
         wait_for('optional kiosk enabled', lambda: condition('Skin.HasSetting(kioskmode)'))

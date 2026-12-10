@@ -1,8 +1,10 @@
 # Tacto für Kodi 21
 
-Tacto verwendet Kodis native Bibliothek und die vollständigen Fenster von Estuary. Im normalen Betrieb stehen unter anderem Filme, Serien, Musik, Bilder, Favoriten, Add-ons, Quellen, Einstellungen und die eingerichteten TV- und Radiofunktionen zur Verfügung. Welche Bereiche auf der Startseite erscheinen, lässt sich in den Skin-Einstellungen unter **Hauptmenüeinträge** auswählen.
+Tacto verwendet Kodis native Bibliothek und die vollständigen Fenster von Estuary. Im normalen Betrieb stehen unter anderem Filme, Serien, Musik, Bilder, Favoriten, Add-ons, Quellen, Einstellungen und die eingerichteten TV- und Radiofunktionen zur Verfügung. Welche Bereiche auf der Startseite erscheinen, lässt sich in den Skin-Einstellungen unter **Hauptmenüeinträge** auswählen. [Startseite auf Android](docs/screenshots/android-home.png)
 
-Öffne in der Bibliothek das Kontextmenü eines Titels und wähle **Informationen**. Kodi zeigt die von deinem Scraper oder aus der NFO-Datei übernommenen Angaben, darunter Handlung, Besetzung, Bewertung, Poster und Fanart. In der Informationsansicht kannst du die verfügbaren Grafiken auswählen. Eigene Quellen, Bibliotheksknoten, Sammlungen, Staffeln und Episoden verwenden die übliche Kodi-Navigation. [Kodis Bibliotheksbedienung](https://kodi.wiki/view/Basic_controls)
+Wähle einen Titel in der Videobibliothek und tippe oben auf das **ⓘ**. Die Filminfo ist auch über **Kontextmenü → Informationen** erreichbar. Kodi zeigt die von deinem Scraper oder aus der NFO-Datei übernommenen Angaben, darunter Handlung, Besetzung, Bewertung, Poster und Fanart. In der Informationsansicht kannst du die verfügbaren Grafiken auswählen. Eigene Quellen, Bibliotheksknoten, Sammlungen, Staffeln und Episoden verwenden die übliche Kodi-Navigation. [Kodis Bibliotheksbedienung](https://kodi.wiki/view/Basic_controls)
+
+![Native Kodi-Filminformation mit Poster, Fanart, Besetzung und Handlung von Moon Harbour](docs/screenshots/medieninfo.png)
 
 ## Installieren und aktualisieren
 
@@ -14,13 +16,15 @@ Beim Umstieg von Tacto 0.1 auf 0.2 startet das Profil im normalen Kodi-Modus. Di
 
 ## Kiosk einschalten und ausschalten
 
-Unter **Einstellungen → Benutzeroberfläche → Skin → Skin konfigurieren → Allgemein** den **Kioskmodus** einschalten und die gewünschte PIN bestätigen. Das Schloss oben öffnet die PIN-Eingabe zum Ausschalten. Während der Kiosk aktiv ist, bleibt die Bibliothek durchsuchbar. Die Sperre gilt für die geschützten Bedienelemente der Skin. Externe, bereits autorisierte Kodi-Fernsteuerungen verwenden weiterhin Kodis Berechtigungen.
+Unter **Einstellungen → Benutzeroberfläche → Skin → Skin konfigurieren → Allgemein** den **Kiosk-Modus** einschalten und die gewünschte PIN bestätigen. Das Schloss oben öffnet die PIN-Eingabe zum Ausschalten. Während der Kiosk aktiv ist, bleibt die Bibliothek durchsuchbar. Die Sperre gilt für die geschützten Bedienelemente der Skin. Externe, bereits autorisierte Kodi-Fernsteuerungen verwenden weiterhin Kodis Berechtigungen.
 
 ## Touch-Player
 
 Die Transportsteuerung bietet Symbole für Wiedergabe, Pause und Zeitsprünge. Mit einem Doppeltipp links oder rechts springt ein Video zehn Sekunden zurück oder vor. Beim Ziehen auf der Zeitleiste folgen Zielzeit und Vorschau dem Finger. Beim Loslassen übernimmt Kodi die Zielposition. Das native Wiedergabemenü bietet weitere Funktionen, darunter Audio und Untertitel.
 
-Für Medien mit vorbereiteten Vorschaubildern liest Tacto einen WebVTT-Index. Für andere durchsuchbare lokale Videos verwendet die Vorschau den laufenden Decoder. Für die Erzeugung der Bilder auf dem Medienserver werden FFmpeg und FFprobe benötigt.
+[Zeitvorschau beim Ziehen auf der Test-VM](docs/screenshots/zeitvorschau.png)
+
+Für Medien mit vorbereiteten Vorschaubildern liest Tacto einen WebVTT-Index. Für andere Videos mit verfügbarer Suchfunktion holt Tacto das Bild vom laufenden Decoder. Gibt ein Hardwaredecoder keine Bilder an Kodi frei, zeigt die Zeitleiste die Zielzeit. Vorbereitete Vorschaubilder funktionieren auch in diesem Fall. Für die Erzeugung der Bilder auf dem Medienserver werden FFmpeg und FFprobe benötigt.
 
 ```sh
 python3 tools/generate_previews.py --interval 5 "/medien/Mein Film.mkv"

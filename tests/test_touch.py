@@ -263,3 +263,31 @@ class TouchTest(unittest.TestCase):
         controls.finish_drag()
         capture.close.assert_called_once()
         self.assertEqual(self.prop("PreviewImage"), "")
+
+    def test_continuous_movement_shows_latest_decoded_seek_before_next_seek(self):
+        player, controls, percent, clock = self.playing()
+        self.window.onClick(43)
+        controls.tick()  # sends seek to 30 seconds
+        player.getTime.return_value = 30
+        controls.capture = Mock()
+        controls.capture.frame.return_value = "/temp/frame-at-30.png"
+        clock[0] += .1  # moving finger is ahead of the decoder
+        percent[0] = 35
+        self.window.onClick(43)
+        controls.tick()
+        player.seekTime.assert_called_once_with(30)
+        self.assertEqual(self.prop("PreviewImage"), "/temp/frame-at-30.png")
+        self.assertEqual(self.prop("PreviewTime"), "0:35")
+
+    def test_android_direct_surface_does_not_read_an_unavailable_framebuffer(self):
+        player, controls, _, clock = self.playing()
+        with patch.object(self.kodi, "getCondVisibility", return_value=True), \
+                patch.object(self.kodi, "getInfoLabel", return_value="Surface", create=True):
+            self.window.onClick(43)
+            controls.tick()
+            player.getTime.return_value = 30
+            clock[0] += .2
+            controls.tick()
+        self.assertIsNone(controls.capture)
+        self.assertEqual(self.prop("PreviewImage"), "")
+        self.assertEqual(self.prop("PreviewTime"), "0:30")
