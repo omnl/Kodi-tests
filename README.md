@@ -13,6 +13,8 @@ Tacto ist ein deutschsprachiger Touch-Skin für die lokale Videobibliothek in Ko
 
 In den freien Bibliotheksansichten filtert **Titel suchen** die aktuelle Liste. Beim Beenden der Wiedergabe erscheint die vorherige Ansicht wieder.
 
+Für ein Update auf einem regulären Kodi-Gerät zuerst den Kiosk mit der PIN entsperren, falls er aktiv ist. Anschliessend die beiden ZIPs aus dem gewünschten Release über **Aus ZIP-Datei installieren** über die vorhandenen Add-ons installieren, zuerst `script.tacto`, danach `skin.tacto`. Für die Proxmox-Test-VM gibt es einen [Updatebefehl für die Proxmox-Shell](deploy/proxmox/README.md#tacto-in-einer-bestehenden-vm-aktualisieren).
+
 Adamsbuilds’ [Rotary](https://adamsbuilds.github.io/repo/) diente als Gestaltungsreferenz für die Bedienung auf Mobilgeräten. Tactos Skin, Grafiken und Navigationscode wurden eigenständig entwickelt.
 
 ## Touch-Player

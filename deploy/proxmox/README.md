@@ -23,6 +23,27 @@ bash deploy/proxmox/create-vm.sh --vmid 9240 --storage fast-lvm --iso-storage lo
 
 `--revision` akzeptiert einen lokal auflösbaren Commit oder Tag (Standard `HEAD`, alternativ `TACTO_REVISION`). Der Installer löst den Wert vor dem Packen zur vollständigen Commit-ID auf. Bei erneutem Aufruf mit identischer VM-ID, Revision, Erstellungsprofil und Betreiber-Schlüssel startet er die vorhandene VM bei Bedarf und prüft ihre Bereitschaft. Bei einer anderweitig belegten VM-ID bricht er ab.
 
+## Tacto in einer bestehenden VM aktualisieren
+
+Starte die vorhandene Tacto-VM und beende eine laufende Wiedergabe. Für einen neuen Teststand auf `main` diese Befehle als `root` in der **Proxmox-Shell** ausführen. Sie funktionieren auch, wenn das Repository beim Einrichten auf einen bestimmten Commit gesetzt wurde.
+
+```sh
+cd /root/tacto-testvm &&
+git fetch origin main &&
+git checkout --detach FETCH_HEAD &&
+bash deploy/proxmox/update-addons.sh
+```
+
+Der letzte Befehl aktualisiert `script.tacto` und `skin.tacto` über den Guest Agent in VM 9210. Kodi startet dabei kurz neu. Bibliothek, Wiedergabestände, Einstellungen, Kiosk-Bereich und PIN liegen im vorhandenen Profil. Nach der Erfolgsmeldung kannst du **VM 9210 → Konsole** wieder öffnen. Dieser Weg funktioniert auch für die früheren Test-VMs ohne SSH-Zugang.
+
+Bei einer abweichenden VM-ID ergänze `--vmid`. Mit `--revision` kannst du einen bestimmten lokalen Commit oder Release-Tag als Paketquelle wählen. So spielst du bei Bedarf auch den vorherigen getesteten Stand wieder ein. Für einen Tag zuerst `git fetch origin --tags` ausführen. Beispiel für einen bereits eingerichteten Testgast mit anderer ID und dem früheren getesteten Stand:
+
+```sh
+bash deploy/proxmox/update-addons.sh --vmid 9240 --revision 346629c65733ab6f154cee8c4cb45f46d4718e65
+```
+
+Dieser Updateweg gilt für Tactos Add-ons. Die Wartung von Debian, Docker und der Kodi-Laufzeit erfolgt separat.
+
 ## Umstieg vom früheren Profil mit vier vCPUs und 6 GiB
 
 **Repository bereits geklont, VM noch nicht angelegt:** Im bestehenden Checkout zuerst das neue Installationsskript auschecken. `--revision` allein wählt nur die Quelldateien für den Gast. Bei einem unveränderten Checkout erhältst du den aktuellen Stand mit:

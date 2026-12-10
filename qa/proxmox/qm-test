@@ -1,0 +1,22 @@
+#!/usr/bin/python3
+"""Expose the two host metadata queries, and forward qm guest exec to this CI VM."""
+import os
+import sys
+import json
+from contextlib import closing
+
+from console import Channel
+from keyless import guest_exec
+
+args = sys.argv[1:]
+if args == ["config", "9210"]:
+    print("description: Tacto manual lab", os.environ["TACTO_SEED"], os.environ["TACTO_TEST_PROFILE"])
+elif args == ["status", "9210"]:
+    print("status: running")
+elif args[:6] == ["guest", "exec", "9210", "--timeout", "0", "--pass-stdin"] and args[7] == "--":
+    data = sys.stdin.buffer.read() if args[6] == "1" else None
+    with closing(Channel(os.environ["TACTO_QGA"])) as agent:
+        code, out, err = guest_exec(agent, args[8:], timeout=540, data=data)
+    print(json.dumps({"exited": 1, "exitcode": code, "out-data": out, "err-data": err}))
+else:
+    sys.exit(f"Unexpected qm invocation: {args!r}")

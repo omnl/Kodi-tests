@@ -117,6 +117,7 @@ if [[ $access == console-only ]]; then
         echo "Default guest unexpectedly offered SSH host keys." >&2
         exit 1
     fi
+    python3 qa/proxmox/update.py "$work" "$results" "$revision"
     mv "$results/console-checks.json" "$results/passed.json"
     exit 0
 fi

@@ -5,8 +5,11 @@ import secrets
 import time
 
 
-def guest_exec(agent, argv, timeout=25):
-    pid = agent.command("guest-exec", **{"path": argv[0], "arg": argv[1:], "capture-output": True})["pid"]
+def guest_exec(agent, argv, timeout=25, data=None):
+    params = {"path": argv[0], "arg": argv[1:], "capture-output": True}
+    if data is not None:
+        params["input-data"] = base64.b64encode(data).decode("ascii")
+    pid = agent.command("guest-exec", **params)["pid"]
     until = time.monotonic() + timeout
     while time.monotonic() < until:
         state = agent.command("guest-exec-status", pid=pid)
