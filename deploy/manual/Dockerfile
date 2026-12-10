@@ -1,7 +1,7 @@
 FROM debian:trixie-slim AS desktop
 RUN apt-get update && apt-get install -y --no-install-recommends \
         kodi xvfb x11vnc dbus-x11 xdotool x11-utils xauth libgl1-mesa-dri libglx-mesa0 \
-        python3 python3-pil fonts-dejavu-core novnc websockify tigervnc-tools tini ffmpeg \
+        python3 python3-pil python3-websockets fonts-dejavu-core novnc websockify tigervnc-tools tini ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 runner \
     && printf '%s\n' '<!doctype html><meta charset="utf-8"><title>Tacto</title><meta http-equiv="refresh" content="0;url=/vnc.html?autoconnect=true&amp;resize=scale"><a href="/vnc.html?autoconnect=true&amp;resize=scale">Tacto öffnen</a>' >/usr/share/novnc/index.html
@@ -25,6 +25,6 @@ COPY --from=seed /home/runner/seed.tar /opt/tacto/seed.tar
 COPY deploy/manual/desktop.py deploy/manual/rpc.py /opt/tacto/demo/
 USER runner
 EXPOSE 6080
-HEALTHCHECK --interval=8s --timeout=5s --start-period=5m --retries=4 \
+HEALTHCHECK --interval=8s --timeout=7s --start-period=120s --retries=4 \
     CMD ["python3", "/opt/tacto/demo/desktop.py", "--health"]
 ENTRYPOINT ["/usr/bin/tini", "--", "python3", "-u", "/opt/tacto/demo/desktop.py"]

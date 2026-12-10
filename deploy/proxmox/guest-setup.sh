@@ -56,7 +56,31 @@ os.chmod(secret, 0o444)  # Container UID can read the bind-mounted file. Parent 
 PY
 cd "$app/deploy/manual"
 printf 'TACTO_VNC_PASSWORD_FILE=%s\n' "$secret" > .env
-docker compose -f compose.yaml up --build -d --wait
+if ! docker compose -f compose.yaml up --build -d --wait; then
+    echo "Provisioning failed during Docker build or Kodi readiness" > "$state/status"
+    container=$(docker compose -f compose.yaml ps -a -q kodi || true)
+    if [[ -n $container ]]; then
+        # Restrict diagnostics to service output and health; full inspect includes container settings.
+        {
+            echo 'Docker health:'
+            docker inspect --format '{{json .State.Health}}' "$container" || true
+            echo 'Service log:'
+            docker logs --tail 70 "$container" 2>&1 || true
+            echo 'Kodi log:'
+            docker exec "$container" tail -n 70 /home/runner/.kodi/temp/kodi.log 2>&1 || true
+        } | python3 -c 'import re, sys
+from pathlib import Path
+password = Path(sys.argv[1]).read_text().strip()
+sensitive = re.compile(r"authorization|webserverpassword|xauth.*(add|generate)|://[^/\s]*:[^/\s]*@", re.I)
+for line in sys.stdin:
+    if sensitive.search(line):
+        print("[credential-related output omitted]")
+    else:
+        print(line.replace(password, "[redacted]")[:3500].rstrip())
+' "$secret"
+    fi
+    exit 1
+fi
 curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 2 \
     --output /dev/null http://127.0.0.1:6080/vnc.html
 bash "$app/deploy/proxmox/console/install.sh"

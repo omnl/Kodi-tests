@@ -86,10 +86,10 @@ else
         "${seed_key[@]}" --output "$iso_path"
     echo "Creating VM $vmid on $storage with seed $iso"
     if ! qm create "$vmid" --name "tacto-$vmid" --description "$marker" --tags tacto-manual \
-        --ostype l26 --sockets 1 --cores 4 --memory 6144 --cpu host --agent enabled=1 \
+        --machine q35 --ostype l26 --sockets 1 --cores 4 --memory 6144 --cpu host --agent enabled=1 \
         --scsihw virtio-scsi-single --scsi0 "$storage:0,import-from=$work/disk.qcow2" \
         --ide2 "$iso,media=cdrom" --boot order=scsi0 --net0 "virtio,bridge=$bridge" \
-        --vga std --tablet 1 --serial0 socket --onboot 1; then
+        --vga std --tablet 1 --serial0 socket; then
         echo "Creation failed. Inspect qm config $vmid and seed $iso before retrying." >&2
         exit 1
     fi

@@ -84,12 +84,24 @@ class Console:
         self.page = None
         self.context = None
 
+    def record(self, event, details):
+        # Never record form input or request headers. Retain client initialization
+        # failures, including JS/module fetch errors before the RFB handshake.
+        with (self.results / 'browser.jsonl').open('a') as output:
+            print(json.dumps({'time': time.time(), 'event': event, 'details': str(details)}), file=output)
+
     def login(self, secret, reject=False):
         if self.context:
             self.context.close()
         self.context = self.browser.new_context(viewport={'width': 1440, 'height': 900},
                                                 device_scale_factor=1, locale='en-US')
         self.page = self.context.new_page()
+        self.page.on('pageerror', lambda error: self.record('JavaScript error', error))
+        self.page.on('requestfailed', lambda request: self.record('request failed', f'{request.url}: {request.failure}'))
+        self.page.on('response', lambda response: self.record('HTTP error', f'{response.status} {response.url}')
+                     if response.status >= 400 else None)
+        self.page.on('websocket', lambda socket: self.record('WebSocket opened', socket.url))
+        self.record('opening console', self.url)
         self.page.goto(self.url, wait_until='domcontentloaded', timeout=30000)
         # A valid, public static noVNC page alone is insufficient to see the desktop.
         prompt = self.page.locator('#noVNC_password_input')
@@ -149,8 +161,22 @@ def verify_bindings():
     assert exposed['6080/tcp'] == [{'HostIp': '127.0.0.1', 'HostPort': os.environ['TACTO_WEB_PORT']}], exposed
 
 
+def wait_for_guest_health():
+    # HTTP 200 on noVNC's static index is possible before startup of the RFB
+    # backend has finished. Wait for the new container's own end-to-end check.
+    container = compose('ps', '-q', 'kodi').strip()
+    def ready():
+        state = json.loads(subprocess.check_output(['docker', 'inspect', container], text=True))[0]['State']
+        if not state['Running']:
+            raise RuntimeError(f'Kodi container exited ({state["ExitCode"]})')
+        return state.get('Health', {}).get('Status') == 'healthy'
+    wait_for('interactive Kodi guest health check', ready, 300)
+
+
 def exercise(console, secret, browser_only):
     base = console.url
+    if not browser_only:
+        wait_for_guest_health()
     wait_console(base)
     # Browser-only mode may be called through a guest SSH tunnel while Kodi is bootstrapping.
     # The challenge and the actual framebuffer are independently verified.
@@ -182,6 +208,7 @@ def exercise(console, secret, browser_only):
     console.context.close()
     console.context = None
     compose('restart', 'kodi')
+    wait_for_guest_health()
     wait_console(base)
     console.login(secret)
     expected = expect(View='set', Title='Disney', Locked='true', CanBack='false')

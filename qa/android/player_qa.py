@@ -62,43 +62,63 @@ def active_video(title):
 
 
 def preview_at(kind, target):
-    state = properties('Scrubbing', 'PreviewImage', 'PreviewTime', 'PreviewPercent', 'PreviewKind')
-    if state['Scrubbing'] != 'true' or state['PreviewKind'] != kind or not state['PreviewTime']:
+    state = properties('View', 'Scrubbing', 'PreviewImage', 'PreviewTime', 'PreviewPercent', 'PreviewKind')
+    if state['View'] != 'player' or state['Scrubbing'] != 'true' or state['PreviewKind'] != kind:
         return None
-    if abs(float(state['PreviewPercent']) - target) > 5:
+    if not state['PreviewTime'] or not state['PreviewPercent'] or (kind == 'frame' and not state['PreviewImage']):
+        return None
+    # UiAutomation acknowledges delivery before Kodi drains all eight MOVE samples.
+    # The endpoint is rounded to a pixel on a 1176px rail (under 0.05% error).
+    if abs(float(state['PreviewPercent']) - target) > 0.25:
         return None
     return state
 
 
-def check_preview_pixels(ui, adb, kind, target, state):
-    # The fixture encodes a red rectangle until second 45 and a blue one afterwards.
-    # Sample the rectangle *inside the floating thumbnail* while the pointer stays down.
-    # This rejects a static movie poster and catches the decoder painting in the wrong place.
+def capture_held_preview(ui, adb, kind, target, duration):
     stem = f'player-{kind}-held-{target}'
     path = ui.output / f'{stem}.png'
-    left = min(962, max(42, round(52 + 1176 * float(state['PreviewPercent']) / 100 - 138)))
-    def marker():
+    text_path = ui.output / f'{stem}-time.png'
+    last = {}
+
+    def settled_capture():
+        state = preview_at(kind, target)
+        if not state:
+            return None
         with path.open('wb') as screenshot:
             adb('exec-out', 'screencap', '-p', stdout=screenshot)
+        # Pair a single frame with the same final position on both sides of capture.
+        # The decoder and Android compositor can still lag behind the Kodi properties.
+        if preview_at(kind, target) != state:
+            return None
+        left = min(962, max(42, round(52 + 1176 * float(state['PreviewPercent']) / 100 - 138)))
         with Image.open(path) as image:
             assert image.size == (1280, 720), image.size
             patch = image.convert('RGB').crop((left + 45, 408, left + 57, 420))
             red, green, blue = ImageStat.Stat(patch).mean
-        return ((red > max(green, blue) + 65) if target < 50 else
-                (blue > max(green, red) + 65))
-    wait_for(f'{kind} decoded marker at {target}%', marker, 8)
-    with Image.open(path) as image:
-        text_box = image.convert('L').crop((left + 10, 525, left + 266, 569)).resize((768, 132))
-        text_box = ImageOps.autocontrast(ImageOps.invert(text_box))
-        text_path = ui.output / f'{stem}-time.png'
-        text_box.save(text_path)
-    detected = subprocess.check_output(['tesseract', str(text_path), 'stdout', '--psm', '7',
-                                        '-c', 'tessedit_char_whitelist=0123456789:'], text=True)
-    (ui.output / f'{stem}.txt').write_text(detected)
-    expected = re.sub(r'\D', '', state['PreviewTime']).lstrip('0')
-    actual = re.sub(r'\D', '', detected).lstrip('0')
-    assert expected == actual, (state, detected)
+            last.update(state=state, marker=(red, green, blue))
+            if target < 50 and red <= max(green, blue) + 65:
+                return None
+            if target >= 50 and blue <= max(green, red) + 65:
+                return None
+            box = image.convert('L').crop((left + 10, 525, left + 266, 569)).resize((768, 132))
+            ImageOps.autocontrast(ImageOps.invert(box)).save(text_path)
+        detected = subprocess.check_output(['tesseract', str(text_path), 'stdout', '--psm', '7',
+                                            '-c', 'tessedit_char_whitelist=0123456789:'], text=True).strip()
+        (ui.output / f'{stem}.txt').write_text(detected)
+        last['ocr'] = detected
+        if detected.replace(' ', '') != state['PreviewTime']:
+            return None
+        assert re.fullmatch(r'\d+:[0-5]\d(?::[0-5]\d)?', state['PreviewTime']), state
+        shown = sum(int(part) * 60**n for n, part in enumerate(reversed(state['PreviewTime'].split(':'))))
+        assert abs(shown - duration * target / 100) <= 1.5, (state, target, duration)
+        return state
+
+    try:
+        state = wait_for(f'{kind} final held preview pixels at {target}%', settled_capture, 15)
+    except AssertionError as error:
+        raise AssertionError(f'{error}; last captured observation {last}') from error
     ui.log('decoded-preview', kind=kind, requested=target, **state)
+    return state
 
 
 def exercise_locked_player(ui, shell, adb, title, kind):
@@ -123,12 +143,14 @@ def exercise_locked_player(ui, shell, adb, title, kind):
         for percent in (30, 70):
             x = round(52 + 1176 * percent / 100)
             motion('MOVE', x)
-            state = wait_for(f'{kind} preview at {percent}%', lambda: preview_at(kind, percent), 7)
-            check_preview_pixels(ui, adb, kind, percent, state)
+            state = capture_held_preview(ui, adb, kind, percent, duration)
             if kind == 'frame':
                 assert state['PreviewImage'], state
                 # With indexed images, no decoder seek happens until the finger lifts.
                 assert abs(seconds(av_clock(player)['time']) - initial_clock) < 2
+            else:
+                wait_for('held decoder reaches target', lambda: abs(
+                    seconds(av_clock(player)['time']) - duration * percent / 100) <= 3.5)
     finally:
         motion('UP', x)
     released = float(state['PreviewPercent']) * duration / 100

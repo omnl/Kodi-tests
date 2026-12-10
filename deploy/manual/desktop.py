@@ -2,6 +2,7 @@
 
 import base64
 import fcntl
+import http.client
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,9 @@ import threading
 import time
 import urllib.request
 from xml.etree import ElementTree as ET
+
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
 
 
 USER_HOME = Path.home()
@@ -75,26 +79,58 @@ def vnc_password():
     return value
 
 
-def healthy():
-    if not READY.is_file():
-        return False
+class ProbeError(RuntimeError):
+    """A specific failed check that is safe to report in Docker health logs."""
+
+
+def check_rfb():
     with socket.create_connection(("127.0.0.1", 5900), timeout=1.5) as peer:
-        if not peer.makefile("rb").readline(16).startswith(b"RFB "):
-            return False
-    with urllib.request.urlopen("http://127.0.0.1:6080/vnc.html", timeout=1.5) as response:
-        return response.status == 200
+        with peer.makefile("rb") as stream:
+            if not stream.readline(16).startswith(b"RFB "):
+                raise ProbeError("x11vnc did not send its RFB greeting")
+    return True
+
+
+def check_web_console():
+    # This test is entirely inside the container. Host HTTP proxy settings must
+    # not redirect either the page request or the WebSocket upgrade.
+    client = http.client.HTTPConnection("127.0.0.1", 6080, timeout=1.5)
+    try:
+        client.request("GET", "/vnc.html")
+        page = client.getresponse()
+        if page.status != 200 or b"novnc" not in page.read(65536).lower():
+            raise ProbeError(f"noVNC client page is unavailable (HTTP {page.status})")
+    except (OSError, http.client.HTTPException) as exc:
+        raise ProbeError(f"noVNC HTTP request failed: {exc}") from exc
+    finally:
+        client.close()
+    try:
+        with connect("ws://127.0.0.1:6080/websockify", proxy=None, compression=None,
+                     open_timeout=1.5, close_timeout=.2) as ws:
+            greeting = ws.recv(timeout=1.5)
+            if not isinstance(greeting, bytes) or not greeting.startswith(b"RFB "):
+                raise ProbeError("noVNC WebSocket did not forward the x11vnc greeting")
+    except (OSError, WebSocketException) as exc:
+        raise ProbeError(f"noVNC WebSocket to x11vnc failed: {exc}") from exc
+    return True
 
 
 def wait_until(label, predicate, children, timeout):
     end = time.monotonic() + timeout
+    last_error = None
+    print(f"Waiting for {label}", flush=True)
     while not STOP.is_set() and time.monotonic() < end:
         if any(proc.poll() is not None for proc in children):
             raise RuntimeError(f"Desktop process exited while waiting for {label}")
-        if predicate():
-            return
+        try:
+            if predicate():
+                return
+        except (OSError, ProbeError) as exc:
+            last_error = str(exc)
         STOP.wait(.25)
     if not STOP.is_set():
-        raise RuntimeError(f"Timed out waiting for {label}")
+        detail = f" ({last_error})" if last_error else ""
+        raise RuntimeError(f"Timed out waiting for {label}{detail}")
     raise InterruptedError("Desktop stopping")
 
 
@@ -158,7 +194,9 @@ def serve():
                                                              "--class", "kodi"]), children, 120)
             spawn(["x11vnc", "-display", ":99", "-auth", str(auth), "-localhost", "-rfbport", "5900",
                    "-forever", "-shared", "-noxdamage", "-rfbauth", str(rfb_auth)])
+            wait_until("x11vnc RFB listener", check_rfb, children, 30)
             spawn(["websockify", "--web=/usr/share/novnc", "0.0.0.0:6080", "127.0.0.1:5900"])
+            wait_until("noVNC web client and forwarded RFB session", check_web_console, children, 45)
             READY.touch()
             print("Tacto browser console ready on port 6080", flush=True)
             while not STOP.wait(.5):
@@ -182,9 +220,13 @@ def serve():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--health"]:
         try:
-            sys.exit(0 if healthy() else 1)
-        except OSError:
+            if not READY.is_file():
+                raise ProbeError("Desktop startup not complete; see container startup stage")
+            check_web_console()
+        except (ProbeError, OSError) as exc:
+            print(exc, file=sys.stderr)
             sys.exit(1)
+        sys.exit(0)
     try:
         serve()
     except InterruptedError:
