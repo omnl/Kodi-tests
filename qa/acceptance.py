@@ -13,20 +13,18 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from PIL import Image, ImageOps, ImageStat
-from fixtures import configure_content, generate_media, settings
+from fixtures import MOON_PLOT, configure_content, generate_media, settings
 
 PROFILE = Path.home() / ".kodi"
 USERDATA = PROFILE / "userdata"
 MEDIA = Path.home() / "media"
 RESULTS = Path.home() / "results"
 PROPS = [
-    "View", "Title", "Heading", "Locked", "Page", "PinStep", "Transport",
-    "Scrubbing", "PreviewKind", "PreviewTime", "PreviewPercent", "PreviewImage", "SeekFeedback", "SeekSide", "SeekInput",
-    *(f"Entry.{i}" for i in range(6))
+    "View", "Guarded", "Transport", "Scrubbing", "PreviewKind", "PreviewTime",
+    "PreviewPercent", "PreviewImage", "SeekFeedback", "SeekSide", "SeekInput",
 ]
-ADMIN = (1148, 52)
-BACK = (96, 52)
 PIN = "4826"
+HEADER_ACTION = (1247, 33)
 
 
 def event(name, **values):
@@ -86,15 +84,6 @@ def tap(x, y):
     time.sleep(.15)
 
 
-def entries(state):
-    return [state[f"Entry.{index}"] for index in range(6) if state[f"Entry.{index}"]]
-
-
-def choose(label):
-    index = entries(observe()).index(label)
-    tap(241 + 398 * (index % 3), 298 + 208 * (index // 3))
-
-
 def screenshot(name, required_word=None):
     time.sleep(.5)
     path = RESULTS / f"{name}.png"
@@ -109,51 +98,6 @@ def screenshot(name, required_word=None):
         (RESULTS / f"{name}.txt").write_text(detected)
         assert required_word.casefold() in detected.casefold(), (name, required_word, detected)
     event("capture", filename=path.name, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
-
-
-def type_pin(pin):
-    for digit in pin:
-        pos = "123456789x0".index(digit)
-        tap((492, 640, 788)[pos % 3], (283, 361, 439, 517)[pos // 3])
-    tap(788, 517)
-
-
-def lock(kind):
-    tap(*ADMIN)
-    expect(View="pin", PinStep="new")
-    type_pin(PIN)
-    expect(View="pin", PinStep="confirm")
-    type_pin(PIN)
-    return expect(View=kind, Locked="true")
-
-
-def unlock():
-    tap(*ADMIN)
-    expect(View="pin", PinStep="unlock")
-    type_pin(PIN)
-    return expect(View="home", Locked="false")
-
-
-def back_key():
-    subprocess.run(["xdotool", "key", "Escape"], check=True)
-    time.sleep(.3)
-
-
-def assert_scope(kind, title, allowed, after_restart=False):
-    # Back, context tap, and a long press on the header may never expose Kodi's settings/Home.
-    back_key()
-    tap(*BACK)
-    subprocess.run(["xdotool", "mousemove", "750", "115", "click", "3",
-                    "mousedown", "1", "sleep", "1.1", "mouseup", "1"], check=True)
-    time.sleep(.3)
-    view = expect(View=kind, Title=title, Locked="true")
-    assert set(entries(view)) == set(allowed), entries(view)
-    blocked = ["Window.IsActive(settings)", "Window.IsActive(contextmenu)",
-               "Window.IsActive(shutdownmenu)", "Window.IsActive(addonbrowser)"]
-    active = rpc("XBMC.GetInfoBooleans", booleans=blocked)
-    assert not any(active.values()), active
-    suffix = "-restarted" if after_restart else ""
-    screenshot(f"{kind}-restricted{suffix}", title)
 
 
 def is_playing(title, expected_file=None):
@@ -173,16 +117,6 @@ def start_external(kind, title, by_file=False):
     item = {"file": row["file"]} if by_file else {kind + "id": row[kind + "id"]}
     rpc("Player.Open", item=item)
     return row["file"]
-
-
-def external_player(kind, title, locked, by_file=False):
-    filename = start_external(kind, title, by_file=by_file)
-    wait_for("external media identity " + title, lambda: is_playing(title, filename))
-    # The guard can take an observation tick to reject an item. Verify the allowed
-    # replacement remains playing and is titled in the actual touch transport.
-    expect(View="player", Heading=title, Locked=locked)
-    time.sleep(.8)
-    assert is_playing(title, filename), title
 
 
 def show_transport():
@@ -390,147 +324,186 @@ def install():
         event("installed-archive", archive=archive.name, sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
 
 
-def test(kodi):
-    if PROFILE.exists():
-        raise RuntimeError("Use the disposable VM runner with a fresh profile.")
-    USERDATA.mkdir(parents=True)
+def active(condition):
+    return rpc("XBMC.GetInfoBooleans", booleans=[condition])[condition]
+
+
+def label(name):
+    return rpc("XBMC.GetInfoLabels", labels=[name])[name]
+
+
+def native_window(name, *parameters):
+    rpc("GUI.ActivateWindow", window=name, parameters=list(parameters))
+    wait_for(name, lambda: active(f"Window.IsActive({name})"))
+
+
+def expect_native_home():
+    wait_for("native Tacto home", lambda: active("Window.IsActive(home)") and
+             rpc("Settings.GetSettingValue", setting="lookandfeel.skin")["value"] == "skin.tacto" and
+             label("Window(Home).Property(Tacto.Guarded)") in ("false", "true"))
+
+
+def provision(kodi):
     install()
     generate_media(MEDIA, USERDATA)
     kodi.start("skin.estuary")
     for addon in ("script.tacto", "skin.tacto"):
         rpc("Addons.SetAddonEnabled", addonid=addon, enabled=True)
         assert rpc("Addons.GetAddonDetails", addonid=addon, properties=["enabled"])["addon"]["enabled"]
-    # Enabling the service spawns an independent Python interpreter. A fixture
-    # restart before that interpreter has registered its abort monitor can race
-    # Kodi's process shutdown, even after SetAddonEnabled acknowledges success.
-    log = PROFILE / "temp" / "kodi.log"
-    wait_for("enabled service has registered its shutdown monitor", lambda:
-             "[script.tacto] Service monitor ready" in log.read_text(errors="replace"))
+    log = PROFILE / "temp/kodi.log"
+    wait_for("started Tacto service", lambda: "[script.tacto] Service monitor ready" in
+             log.read_text(errors="replace"))
     kodi.stop()
-
     configure_content(USERDATA, MEDIA)
     kodi.start("skin.tacto")
-    expect(View="home", Locked="false")
+    expect_native_home()
+    assert not active("Skin.HasSetting(kioskmode)")
     rpc("VideoLibrary.Scan", showdialogs=False)
-    wait_for("fixture movies", lambda: len(rpc("VideoLibrary.GetMovies").get("movies", [])) == 8, 100)
-    wait_for("fixture episodes", lambda: len(rpc("VideoLibrary.GetEpisodes").get("episodes", [])) == 4, 100)
-    screenshot("01-home", "Film")
-    external_player("movie", "Quiet Roads", "false")
-    show_transport()
-    screenshot("external-unlocked", "Quiet")
-    back_key()
-    expect(View="home", Locked="false")
-    tap(*ADMIN)
-    wait_for("unlocked Kodi settings", lambda: rpc("XBMC.GetInfoBooleans",
-             booleans=["Window.IsActive(settings)"])["Window.IsActive(settings)"])
-    screenshot("01-settings")
-    tap(195, 637)
-    expect(View="home", Locked="false")
-    choose("Filme")
-    movies = expect(View="movies", Page="1")
-    assert len(entries(movies)) == 6, movies
-    tap(1164, 668)
-    page_two = expect(View="movies", Page="2")
-    assert len(entries(page_two)) == 2 and not set(entries(page_two)).intersection(entries(movies))
-    tap(1032, 668)
-    expect(View="movies", Page="1")
-    tap(*BACK)
-    expect(View="home")
-    choose("Filmsets")
-    expect(View="sets")
-    choose("Disney")
-    expect(View="set", Title="Disney")
-    lock("set")
-    assert_scope("set", "Disney", ["Moon Harbour", "Paper Boats"])
-    choose("Moon Harbour")
-    wait_for("scoped movie playback", lambda: is_playing("Moon Harbour"))
+    wait_for("sample films", lambda: len(rpc("VideoLibrary.GetMovies").get("movies", [])) == 8, 100)
+    wait_for("sample episodes", lambda: len(rpc("VideoLibrary.GetEpisodes").get("episodes", [])) == 4, 100)
+    wait_for("completed library scan", lambda: not active("Library.IsScanningVideo"))
+
+
+def test_movie_information():
+    movies = rpc("VideoLibrary.GetMovies", properties=["year", "plot", "cast", "genre", "director", "art"])["movies"]
+    movie, = [row for row in movies if row["label"] == "Moon Harbour"]
+    assert movie["year"] == 2024 and movie["plot"] == MOON_PLOT, movie
+    assert "Adventure" in movie["genre"] and "Alex Rivers" in movie["director"], movie
+    assert any(actor["name"] == "Robin Vale" for actor in movie["cast"]), movie
+    assert all(movie["art"].get(key) for key in ("poster", "fanart")), movie
+    native_window("videos", "videodb://movies/titles/")
+    wait_for("native movie list", lambda: active("Container.Content(movies)"))
+    # The stock list starts at its remembered entry, possibly the parent folder.
+    for _ in range(len(movies) + 2):
+        previous = label("ListItem.Label")
+        if previous == movie["label"]:
+            break
+        rpc("Input.Down")
+        wait_for("next native list item", lambda: label("ListItem.Label") != previous)
+    assert label("ListItem.Title") == movie["label"], label("ListItem.Label")
+    screenshot("02-native-movie-list", "Harbour")
+    rpc("Input.ContextMenu")
+    wait_for("standard context menu", lambda: active("Window.IsActive(contextmenu)"))
+    rpc("Input.Back")
+    wait_for("close native context menu", lambda: not active("Window.IsActive(contextmenu)"))
+    wait_for("native information button", lambda: active("Control.IsVisible(19203)"))
+    tap(*HEADER_ACTION)
+    wait_for("native video info", lambda: active("Window.IsActive(movieinformation)"))
+    assert label("ListItem.Plot") == MOON_PLOT
+    assert label("ListItem.Art(poster)") and label("Window(home).Property(infobackground)")
+    screenshot("03-movie-information", "lighthouse")
+    # The fixture poster includes a gold sun. Measure its actual presentation
+    # at the left of the film information dialog, after the artwork loader runs.
+    with Image.open(RESULTS / "03-movie-information.png") as image:
+        poster = image.convert("RGB").crop((50, 110, 385, 610)).resize((84, 125))
+        sun = sum(abs(r - 224) < 22 and abs(g - 195) < 22 and abs(b - 139) < 22
+                  for r, g, b in poster.getdata())
+        assert sun > 150, f"Missing fixture poster on screen ({sun} matching pixels)"
+    event("native-metadata", title=movie["label"], year=movie["year"], artwork=sorted(movie["art"]))
+    rpc("Input.Back")
+    wait_for("return to films", lambda: active("Container.Content(movies)") and
+             not active("Window.IsActive(movieinformation)"))
+    shows = rpc("VideoLibrary.GetTVShows")["tvshows"]
+    show = next(row for row in shows if row["label"] == "Bluey")
+    native_window("videos", f"videodb://tvshows/titles/{show['tvshowid']}/")
+    wait_for("native season browser", lambda: active("Container.Content(seasons)"))
+    screenshot("04-tv-seasons")
+    native_window("home")
+
+
+def test_player():
+    start_external("movie", "Moon Harbour")
+    wait_for("movie started through JSON-RPC", lambda: is_playing("Moon Harbour"))
     expect(View="player")
     show_transport()
-    tap(1140, 649)
     player_id, = [p["playerid"] for p in rpc("Player.GetActivePlayers") if p["type"] == "video"]
 
     def player_value(key):
         return rpc("Player.GetProperties", playerid=player_id, properties=[key])[key]
 
-    wait_for("touch pause", lambda: player_value("speed") == 0)
-    tap(640, 596)
-    wait_for("touch seek to midpoint", lambda: 42 <= player_value("percentage") <= 58)
-    before_skip = player_value("percentage")
-    tap(914, 649)
-    wait_for("touch skip forward 10 seconds", lambda: 8 < player_value("percentage") - before_skip < 14)
-    tap(356, 649)
-    wait_for("touch skip back 10 seconds", lambda: abs(player_value("percentage") - before_skip) < 3)
+    tap(1140, 649)
+    wait_for("pause icon", lambda: player_value("speed") == 0)
     test_scrub(player_value)
-    before_double_tap = player_value("percentage")
+    before = player_value("percentage")
     double_tap(1010, 310)
-    wait_for("double tap right +10 seconds", lambda: 8 < player_value("percentage") - before_double_tap < 14)
+    wait_for("double tap right", lambda: 8 < player_value("percentage") - before < 14)
     double_tap(260, 310)
-    wait_for("double tap left -10 seconds", lambda: abs(player_value("percentage") - before_double_tap) < 3)
-    show_transport()
-    screenshot("02-movie-playback")
-    external_player("movie", "Paper Boats", "true", by_file=True)
-    show_transport()
-    screenshot("external-set-replacement", "Paper")
-    test_live_preview(player_value)
-    show_transport()
-    tap(135, 649)
-    expect(View="set", Title="Disney", Locked="true")
+    wait_for("double tap left", lambda: abs(player_value("percentage") - before) < 3)
+    screenshot("05-touch-player")
+    rpc("Player.Stop", playerid=player_id)
     wait_for("playback stopped", lambda: not rpc("Player.GetActivePlayers"))
-    external_player("movie", "Moon Harbour", "true")
-    start_external("movie", "Quiet Roads")
-    # RPC queues the request. Allow it to launch before measuring the watchdog's final state.
-    time.sleep(2)
-    wait_for("guard stops unrelated movie", lambda: not rpc("Player.GetActivePlayers"), seconds=5)
-    expect(View="set", Title="Disney", Locked="true")
+    start_external("movie", "Paper Boats", by_file=True)
+    wait_for("playing second movie", lambda: is_playing("Paper Boats", str(MEDIA / "movies/Paper Boats/Paper Boats.mkv")))
+    expect(View="player")
+    show_transport()
+    test_live_preview(player_value)
+    rpc("Player.Stop", playerid=player_id)
+    wait_for("second playback stopped", lambda: not rpc("Player.GetActivePlayers"))
+    native_window("home")
 
+
+def enter_pin(pin):
+    wait_for("numeric PIN dialog", lambda: active("Window.IsVisible(numericinput)"))
+    subprocess.run(["xdotool", "key", "--clearmodifiers", "--delay", "120", *pin, "Return"], check=True)
+    time.sleep(.5)
+
+
+def test_kiosk(kodi):
+    native_window("skinsettings")
+    wait_for("kiosk setting in General", lambda: active("Control.IsVisible(19200)"))
+    screenshot("06-skin-settings", "Kiosk")
+    tap(780, 115)
+    enter_pin(PIN)
+    enter_pin(PIN)
+    wait_for("kiosk enabled", lambda: active("Skin.HasSetting(kioskmode)") and observe()["Guarded"] == "true")
+    native_window("home")
+    wait_for("top unlock icon", lambda: active("Control.IsVisible(19201)"))
+    screenshot("07-kiosk-home")
+    # The kiosk protects editing. Navigation and playback in other sections
+    # still work, including standard external Player.Open calls.
+    native_window("videos", "videodb://tvshows/titles/")
+    wait_for("TV library with kiosk on", lambda: active("Container.Content(tvshows)"))
+    start_external("episode", "Summer Rain")
+    wait_for("episode in kiosk", lambda: is_playing("Summer Rain"))
+    time.sleep(2)
+    assert is_playing("Summer Rain")
+    player_id, = [p["playerid"] for p in rpc("Player.GetActivePlayers") if p["type"] == "video"]
+    rpc("Player.Stop", playerid=player_id)
+    wait_for("episode stopped", lambda: not rpc("Player.GetActivePlayers"))
     kodi.stop()
     kodi.start("skin.tacto")
-    assert_scope("set", "Disney", ["Moon Harbour", "Paper Boats"], after_restart=True)
-    tap(*ADMIN)
-    expect(View="pin", PinStep="unlock")
-    type_pin("1111")
-    # Wrong code may leave the pad open for a retry or close it.
-    if observe()["View"] == "pin":
-        tap(*BACK)
-    expect(View="set", Title="Disney", Locked="true")
-    unlock()
-    choose("Serien")
-    expect(View="shows")
-    choose("Bluey")
-    state = expect(View="show", Title="Bluey")
-    seasons = entries(state)
-    assert len(seasons) == 2, seasons
-    lock("show")
-    assert_scope("show", "Bluey", seasons)
-    for season, episode in zip(seasons, ("Garden Game", "Summer Rain")):
-        choose(season)
-        state = expect(View="season", Locked="true")
-        assert entries(state) == [episode], state
-        screenshot("03-season-" + episode.split()[0].lower(), episode.split()[0])
-        choose(episode)
-        wait_for("scoped episode playback", lambda: is_playing(episode))
-        expect(View="player")
-        if episode == "Garden Game":
-            external_player("episode", "Summer Rain", "true")
-            show_transport()
-            screenshot("external-episode-replacement", "Summer")
-        back_key()
-        expect(View="season", Title=season, Locked="true")
-        tap(*BACK)
-        expect(View="show", Title="Bluey", Locked="true")
+    expect_native_home()
+    wait_for("persisted kiosk", lambda: active("Skin.HasSetting(kioskmode)") and active("Control.IsVisible(19201)"))
+    tap(*HEADER_ACTION)
+    enter_pin("1111")
+    wait_for("wrong PIN returned to browser", lambda: not active("Window.IsVisible(numericinput)"))
+    assert active("Skin.HasSetting(kioskmode)")
+    tap(*HEADER_ACTION)
+    enter_pin(PIN)
+    wait_for("kiosk unlocked", lambda: not active("Skin.HasSetting(kioskmode)") and observe()["Guarded"] == "false")
+    native_window("settings")
+    screenshot("08-native-settings")
+
+
+def test(kodi):
+    if PROFILE.exists():
+        raise RuntimeError("Use the disposable VM runner with a fresh profile.")
+    USERDATA.mkdir(parents=True)
+    provision(kodi)
+    screenshot("01-native-home")
+    test_movie_information()
+    test_player()
+    test_kiosk(kodi)
     kodi.stop()
-    kodi.start("skin.tacto")
-    assert_scope("show", "Bluey", seasons, after_restart=True)
-    unlock()
-    kodi.stop()
-    skin_errors = [line for logfile in RESULTS.glob("kodi-[0-9]*.log")
-                   for line in logfile.read_text(errors="replace").splitlines()
-                   if "Unable to load window XML" in line and "/skin.tacto/" in line]
-    assert not skin_errors, "\n".join(skin_errors)
+    errors = [line for path in RESULTS.glob("kodi-[0-9]*.log")
+              for line in path.read_text(errors="replace").splitlines()
+              if "Unable to load window XML" in line and "skin.tacto" in line]
+    assert not errors, "\n".join(errors)
     (RESULTS / "passed.json").write_text(json.dumps({
-        "status": "passed", "display": "X11 1280x720", "input": "XTest pointer",
-        "scopes": ["Disney", "Bluey"], "kodi_major": 21,
-        "screenshots": sorted(path.name for path in RESULTS.glob("*.png"))
+        "display": "X11 1280x720", "input": "XTest and native Kodi actions", "kodi_major": 21,
+        "checks": ["native home", "metadata and poster", "fanart", "TV seasons", "native context menu",
+                   "external playback", "double tap", "indexed and live scrub", "optional PIN kiosk"],
+        "screenshots": sorted(path.name for path in RESULTS.glob("*.png")),
     }, indent=2))
 
 

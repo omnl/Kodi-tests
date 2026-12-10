@@ -1,4 +1,6 @@
 """Install both candidate ZIPs and drive real Android MotionEvents into Kodi."""
+import csv
+import io
 import json
 import subprocess
 import sys
@@ -10,9 +12,9 @@ from xml.etree import ElementTree as ET
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from acceptance import entries, observe, rpc, wait_for
+from acceptance import rpc, wait_for
 from fixtures import configure_content, generate_media, settings, write_xml
-from player_qa import android_input, exercise_locked_player
+from player_qa import android_input, exercise_player
 
 PACKAGE = 'org.xbmc.kodi'
 FILES = Path('/storage/emulated/0/Android/data') / PACKAGE / 'files'
@@ -104,127 +106,143 @@ class TouchSmoke:
         with (self.output / 'android-events.jsonl').open('a') as log:
             print(json.dumps(self.events[-1], ensure_ascii=False), file=log)
 
-    def expect(self, **wanted):
-        def matched():
-            state = observe()
-            return state if all(state[key] == value for key, value in wanted.items()) else False
-        try:
-            state = wait_for(str(wanted), matched, 25)
-        except AssertionError as error:
-            raise AssertionError(f'{wanted} not reached, latest {observe()}') from error
-        self.log('state', **state)
-        return state
-
     def tap(self, x, y):
-        # Android injects ACTION_DOWN/UP from a touchscreen, with no mouse hover.
+        # A single contact has no preceding mouse hover to focus the target.
         shell('input', 'touchscreen', 'tap', x, y)
         self.log('tap', x=x, y=y)
 
-    def choose(self, label):
-        slot = entries(observe()).index(label)
-        self.tap(241 + 398 * (slot % 3), 298 + 208 * (slot // 3))
+    def window(self, number):
+        wait_for(f'Kodi window {number}', lambda: condition(f'Window.IsVisible({number})'), 30)
+        self.log('window', id=number)
 
-    def capture(self, name, word):
+    def capture(self, name, *, word=None, left=None):
+        """Find rendered text (optionally in the native sidebar) and return its centre."""
         path = self.output / f'{name}.png'
-        time.sleep(.4)
-        with path.open('wb') as image:
-            adb('exec-out', 'screencap', '-p', stdout=image)
-        with Image.open(path) as image:
-            assert image.size == (1280, 720), f'unexpected orientation or viewport: {image.size}'
-            assert image.convert('L').entropy() > .7, 'empty frame'
-        found = subprocess.check_output(['tesseract', str(path), 'stdout', '--psm', '11'], text=True)
-        (self.output / f'{name}.txt').write_text(found)
-        assert word.casefold() in found.casefold(), (word, found)
+        def visible_text():
+            with path.open('wb') as image:
+                adb('exec-out', 'screencap', '-p', stdout=image)
+            with Image.open(path) as image:
+                assert image.size == (1280, 720), image.size
+                if image.convert('L').entropy() < .7:
+                    return False
+            if word is None:
+                return True
+            tsv = subprocess.check_output(
+                ['tesseract', str(path), 'stdout', '--psm', '11', 'tsv'],
+                stderr=subprocess.DEVNULL, text=True, timeout=12,
+            )
+            (self.output / f'{name}.tsv').write_text(tsv)
+            for row in csv.DictReader(io.StringIO(tsv), delimiter='\t'):
+                if row['text'].casefold().strip('.,:') != word.casefold():
+                    continue
+                x = int(row['left']) + int(row['width']) // 2
+                if left is None or x <= left:
+                    return x, int(row['top']) + int(row['height']) // 2
+            return False
+        return wait_for(f'{name} rendered {word or "Kodi"}', visible_text, 25)
 
-    def pin(self):
-        for x, y in [(492, 361), (640, 439), (640, 283), (788, 361), (788, 517)]:
+    def enter_pin(self):
+        self.window(10109)
+        # Estuary's numeric keypad in the 1280 × 720 Android viewport.
+        for x, y in [(523, 403), (593, 469), (593, 336), (663, 403), (750, 507)]:
             self.tap(x, y)
+        time.sleep(.65)
 
-    def lock(self, kind, title):
-        self.tap(1148, 52)
-        self.expect(View='pin', PinStep='new')
-        self.pin()
-        self.expect(View='pin', PinStep='confirm')
-        self.pin()
-        return self.expect(View=kind, Title=title, Locked='true')
-
-    def run(self):
-        self.expect(View='home', Locked='false')
-        self.capture('01-home', 'Serien')
-        # The third card has never received focus. Exactly one tap must enter it.
-        self.choose('Serien')
-        self.expect(View='shows')
-        self.tap(96, 52)
-        self.expect(View='home')
-        self.choose('Filme')
-        first = self.expect(View='movies', Page='1')
-        assert len(entries(first)) == 6, first
-        # A GUI property may change a frame before its control group is hit-testable.
-        # Observe the first movie page in actual pixels before injecting the sole swipe.
-        self.capture('01b-before-swipe', 'City Day')
-        shell('input', 'touchscreen', 'swipe', 1040, 380, 240, 380, 150)
-        self.log('swipe-left')
-        second = self.expect(View='movies', Page='2')
-        assert len(entries(second)) == 2 and set(entries(second)).isdisjoint(entries(first)), second
-        self.capture('02-after-swipe', 'Filme')
-        self.tap(96, 52)
-        self.expect(View='home')
-        self.choose('Filmsets')
-        self.expect(View='sets')
-        self.choose('Disney')
-        self.expect(View='set', Title='Disney')
-        self.lock('set', 'Disney')
-        shell('input', 'keyevent', 'KEYCODE_BACK')
-        time.sleep(.4)
-        locked = self.expect(View='set', Title='Disney', Locked='true')
-        assert set(entries(locked)) == {'Moon Harbour', 'Paper Boats'}, locked
-        self.capture('03-scoped-set', 'Disney')
-        exercise_locked_player(self, shell, adb, 'Moon Harbour', 'frame')
-        exercise_locked_player(self, shell, adb, 'Paper Boats', 'live')
-        self.tap(1148, 52)
-        self.expect(View='pin', PinStep='unlock')
-        self.pin()
-        self.expect(View='home', Locked='false')
-        self.choose('Serien')
-        self.expect(View='shows')
-        self.choose('Bluey')
-        self.expect(View='show', Title='Bluey')
-        bluey = self.lock('show', 'Bluey')
-        seasons = entries(bluey)
-        assert len(seasons) == 2, bluey
-        self.choose(seasons[0])
-        first_season = self.expect(View='season', Locked='true')
-        assert entries(first_season) == ['Garden Game'], first_season
-        self.capture('04-bluey-season', 'Garden')
-        self.tap(96, 52)
-        self.expect(View='show', Title='Bluey', Locked='true')
-        # A fresh Kodi process must restore the show boundary from durable storage.
-        adb('pull', PROFILE / 'temp/kodi.log', self.output / 'kodi-before-restart.log')
+    def kiosk(self):
+        rpc('GUI.ActivateWindow', window='skinsettings')
+        self.window(10035)
+        self.capture('06-skin-settings', word='Kiosk')
+        self.tap(667, 117)
+        self.enter_pin()
+        self.enter_pin()
+        wait_for('optional kiosk enabled', lambda: condition('Skin.HasSetting(kioskmode)'))
+        rpc('GUI.ActivateWindow', window='home')
+        self.window(10000)
+        self.capture('07-kiosk-home', word='Movies', left=340)
         stop()
         start()
-        bluey = self.expect(View='show', Title='Bluey', Locked='true')
-        assert entries(bluey) == seasons, bluey
+        self.window(10000)
+        assert condition('Skin.HasSetting(kioskmode)'), 'enabled kiosk lost on restart'
+        # An active kiosk can still browse the complete native library.
+        self.tap(*self.capture('08-kiosk-restarted', word='Movies', left=340))
+        self.window(10025)
+        self.tap(1247, 33)
+        self.enter_pin()
+        wait_for('native header PIN unlock', lambda: not condition('Skin.HasSetting(kioskmode)'))
+        self.log('kiosk-disabled')
+
+    def run(self):
+        self.window(10000)
+        assert not condition('Skin.HasSetting(kioskmode)'), 'new profile started in kiosk mode'
+        wait_for('fixture library scan finished', lambda: not condition('Library.IsScanningVideo'), 120)
+        movies = rpc('VideoLibrary.GetMovies', properties=['plot', 'art', 'title', 'genre'])['movies']
+        catalog = {m['title']: m for m in movies}
+        # Start with an unfocused category. Choose the real menu, not a movie widget.
+        tv = self.capture('01-home', word='shows', left=340)
+        selected = label('Container(9000).ListItem.Label')
+        assert selected.casefold() != 'tv shows', f'TV shows already selected on first boot: {selected}'
+        self.log('single-tap-home', previously_selected=selected, target='TV shows')
+        self.tap(*tv)
+        self.window(10025)
+        wait_for('standard TV library', lambda: condition('Container.Content(tvshows)'))
+        self.capture('02-tv-library')
         shell('input', 'keyevent', 'KEYCODE_BACK')
-        time.sleep(.4)
-        self.expect(View='show', Title='Bluey', Locked='true')
-        self.capture('05-bluey-after-restart', 'Bluey')
-        # Kodi can keep drawing our dialog after failing to load a native skin window.
-        # Read the current run's renderer log before marking the installation accepted.
-        kodi_log = self.output / 'kodi.log'
-        adb('pull', PROFILE / 'temp/kodi.log', kodi_log)
-        missing = [line for log in (self.output / 'kodi-before-restart.log', kodi_log)
-                   for line in log.read_text(errors='replace').splitlines()
+        self.window(10000)
+        self.tap(*self.capture('03-home-movies', word='Movies', left=340))
+        self.window(10025)
+        wait_for('standard movie library', lambda: condition('Container.Content(movies)'))
+        # The default library view can focus '..' or a film-set item initially.
+        for _ in range(len(catalog) + 2):
+            title = label('ListItem.Title')
+            if title in catalog:
+                break
+            rpc('Input.Down')
+            time.sleep(.3)
+        else:
+            raise AssertionError(f'Could not focus a fixture movie, last item {title!r}')
+        self.capture('04-native-movie-list')
+        self.tap(1247, 33)
+        self.window(12003)
+        movie = catalog[title]
+        assert movie.get('plot') and movie.get('genre'), movie
+        assert movie.get('art', {}).get('poster') and movie['art'].get('fanart'), movie
+        wait_for('native information backdrop',
+                 lambda: label('Window(Home).Property(infobackground)'))
+        self.capture('05-movie-information', word=title.split()[0])
+        self.log('native-metadata', title=title, art=sorted(movie['art']), plot=movie['plot'])
+        # Native video info opens focused on its Play icon (Kodi control 8).
+        assert condition('Control.HasFocus(8)'), 'Play is not focused in native video information'
+        rpc('Input.Select')
+        kind = 'frame' if title == 'Moon Harbour' else 'live'
+        exercise_player(self, adb, title, kind)
+        other = 'Paper Boats' if kind == 'frame' else 'Moon Harbour'
+        # JSON-RPC playback must use the same fullscreen transport without restricting the title.
+        rpc('Player.Open', item={'movieid': catalog[other]['movieid']}, options={'resume': False})
+        exercise_player(self, adb, other, 'live' if kind == 'frame' else 'frame')
+        self.kiosk()
+        log = self.output / 'kodi.log'
+        adb('pull', PROFILE / 'temp/kodi.log', log)
+        missing = [line for line in log.read_text(errors='replace').splitlines()
                    if 'Unable to load window XML:' in line and '/skin.tacto/' in line]
-        if missing:
-            raise AssertionError('Kodi could not load these skin windows:\n' + '\n'.join(missing))
-        self.log('native-window-load-check', missing=missing)
+        assert not missing, missing
         (self.output / 'passed.json').write_text(json.dumps({
             'status': 'passed', 'kodi': '21.3 Omega', 'api': shell('getprop', 'ro.build.version.sdk'),
             'abi': shell('getprop', 'ro.product.cpu.abi'), 'input': 'Android touchscreen MotionEvents',
-            'checks': ['single-tap unfocused card', 'single swipe to page two', 'set lock and Android Back',
-                       'indexed and live video drag previews with MotionEvents and release seeks',
-                       'double tap backwards and forwards', 'PIN unlock', 'show lock and season navigation', 'show boundary restored after restart'],
+            'checks': ['native home navigated by single touch', 'native TV and movie libraries',
+                       'movie information with plot, genre, poster and fanart', 'native information Play action',
+                       'external JSON-RPC playback', 'indexed and decoder previews at two drag positions',
+                       'double tap backwards and forwards', 'kiosk off by default',
+                       'skin configuration PIN opt-in', 'kiosk reboot and unrestricted library navigation',
+                       'upper toolbar PIN unlock'],
         }, indent=2))
+
+
+def condition(expression):
+    return rpc('XBMC.GetInfoBooleans', booleans=[expression])[expression]
+
+
+def label(expression):
+    return rpc('XBMC.GetInfoLabels', labels=[expression])[expression]
 
 
 if __name__ == '__main__':

@@ -123,10 +123,9 @@ def capture_held_preview(ui, adb, kind, target, duration):
     return state
 
 
-def exercise_locked_player(ui, shell, adb, title, kind):
-    ui.choose(title)
-    ui.expect(View='player', Locked='true')
-    player = wait_for('scoped Android player', lambda: active_video(title), 25)
+def exercise_player(ui, adb, title, kind):
+    player = wait_for(f'Android plays {title}', lambda: active_video(title), 30)
+    wait_for('fullscreen touch transport', lambda: properties('View')['View'] == 'player', 25)
     if properties('Transport')['Transport'] != 'true':
         ui.tap(640, 300)
     ui.tap(1140, 649)
@@ -169,6 +168,5 @@ def exercise_locked_player(ui, shell, adb, title, kind):
             ui.inject('DOUBLE', x, 310)
             wait_for(f'double tap {delta}', lambda: abs(seconds(av_clock(player)['time']) - before - delta) <= 2.5)
             ui.log('double-tap', expected=before + delta, observed=seconds(av_clock(player)['time']))
-    shell('input', 'keyevent', 'KEYCODE_BACK')
-    ui.expect(View='set', Locked='true', Title='Disney')
+    rpc('Player.Stop', playerid=player)
     wait_for('playback stopped', lambda: not rpc('Player.GetActivePlayers'))

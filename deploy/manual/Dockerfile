@@ -1,7 +1,7 @@
 FROM debian:trixie-slim AS desktop
 RUN apt-get update && apt-get install -y --no-install-recommends \
         kodi xvfb tigervnc-scraping-server dbus-x11 xdotool x11-utils xauth libgl1-mesa-dri libglx-mesa0 \
-        python3 python3-pil python3-websockets fonts-dejavu-core novnc websockify tigervnc-tools tini ffmpeg \
+        python3 python3-pil python3-websockets ca-certificates fonts-dejavu-core novnc websockify tigervnc-tools tini ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 runner \
     && printf '%s\n' '<!doctype html><meta charset="utf-8"><title>Tacto</title><meta http-equiv="refresh" content="0;url=/vnc.html?autoconnect=true&amp;resize=scale"><a href="/vnc.html?autoconnect=true&amp;resize=scale">Tacto öffnen</a>' >/usr/share/novnc/index.html
@@ -12,7 +12,7 @@ WORKDIR /home/runner
 FROM desktop AS seed
 COPY LICENSE /opt/tacto/LICENSE
 COPY addons/ /opt/tacto/addons/
-COPY tools/package.py tools/generate_previews.py /opt/tacto/tools/
+COPY tools/package.py tools/estuary.py tools/native_skin.py tools/generate_previews.py /opt/tacto/tools/
 COPY qa/acceptance.py qa/fixtures.py /opt/tacto/qa/
 COPY deploy/manual/seed.py /opt/tacto/demo/seed.py
 RUN python3 /opt/tacto/tools/package.py --output /packages

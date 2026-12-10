@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<includes>
+  <expression name="TactoVideoInfo">Window.IsActive(videos) + [Container.Content(movies) | Container.Content(tvshows) | Container.Content(seasons) | Container.Content(episodes) | Container.Content(sets) | Container.Content(musicvideos)] + !String.IsEmpty(ListItem.DBID)</expression>
+  <include name="TactoHeaderButton">
+    <definition>
+      <control type="radiobutton" id="$PARAM[id]">
+        <width>96</width>
+        <height>96</height>
+        <font></font>
+        <label>$PARAM[label]</label>
+        <onclick>$PARAM[action]</onclick>
+        <visible>$PARAM[visible]</visible>
+        <texturefocus colordiffuse="button_focus">buttons/roundbutton-fo.png</texturefocus>
+        <texturenofocus />
+        <radioposx>24</radioposx>
+        <radioposy>24</radioposy>
+        <radiowidth>48</radiowidth>
+        <radioheight>48</radioheight>
+        <textureradioonfocus>$PARAM[icon]</textureradioonfocus>
+        <textureradioonnofocus>$PARAM[icon]</textureradioonnofocus>
+        <textureradioofffocus>$PARAM[icon]</textureradioofffocus>
+        <textureradiooffnofocus>$PARAM[icon]</textureradiooffnofocus>
+      </control>
+    </definition>
+  </include>
+  <include name="TactoHeaderActions">
+    <control type="grouplist">
+      <top>0</top>
+      <right>0</right>
+      <width>192</width>
+      <height>96</height>
+      <align>right</align>
+      <orientation>horizontal</orientation>
+      <include content="TactoHeaderButton">
+        <param name="id" value="19203" />
+        <param name="label" value="$LOCALIZE[19033]" />
+        <param name="action" value="Action(Info)" />
+        <param name="icon" value="osd/fullscreen/buttons/information.png" />
+        <param name="visible" value="$EXP[TactoVideoInfo]" />
+      </include>
+      <include content="TactoHeaderButton">
+        <param name="id" value="19201" />
+        <param name="label" value="$LOCALIZE[31991]" />
+        <param name="action" value="RunScript(script.tacto,kiosk-disable)" />
+        <param name="icon" value="OverlayLocked.png" />
+        <param name="visible" value="Skin.HasSetting(kioskmode)" />
+      </include>
+    </control>
+  </include>
+</includes>

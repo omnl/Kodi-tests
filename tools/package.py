@@ -6,16 +6,21 @@ import hashlib
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import struct
 import tempfile
 from xml.etree import ElementTree
 from zipfile import ZipFile, ZipInfo
 
+if __package__:
+    from .estuary import assemble_skin
+else:
+    from estuary import assemble_skin
 
 PROJECT = Path(__file__).resolve().parents[1]
 ADDONS = ("script.tacto", "skin.tacto")
 FILE_TYPES = {
     ".py", ".xml", ".po", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".xbt",
-    ".ttf", ".otf", ".txt", ".md", ".wav",
+    ".ttf", ".otf", ".txt", ".md", ".wav", ".xsp",
 }
 IGNORED_DIRS = {"__pycache__", ".pytest_cache", ".git", ".mypy_cache"}
 
@@ -90,8 +95,25 @@ def read_addon(directory):
     return version, files
 
 
+def texture_names(bundle):
+    # Kodi's XBTF2 index holds a 256-byte name, flags, frame count and a
+    # 40-byte header per frame. Pixel data begins after the complete index.
+    if not bundle:
+        return set()
+    if not bundle.startswith(b"XBTF2"):
+        raise PackageError("Unsupported texture bundle")
+    count, = struct.unpack_from("<I", bundle, 5)
+    offset, names = 9, set()
+    for _ in range(count):
+        names.add(bundle[offset:offset + 256].split(b"\0", 1)[0].decode().casefold())
+        frames, = struct.unpack_from("<I", bundle, offset + 260)
+        offset += 264 + 40 * frames
+    return names
+
+
 def validate_layout_resources(addons):
     skin_files = addons["skin.tacto"][1]
+    packed_textures = texture_names(skin_files.get("media/Textures.xbt"))
     fonts = set()
     for name, data in skin_files.items():
         if PurePosixPath(name).name == "Font.xml":
@@ -108,18 +130,25 @@ def validate_layout_resources(addons):
                     raise PackageError(f"{addon}/{name} uses unknown font {value}")
                 if not element.tag.startswith("texture"):
                     continue
+                if value.startswith("special://xbmc/"):
+                    continue  # Platform-provided vendor logos and system resources.
                 if value.startswith("special://skin/"):
                     validate_reference(value[len("special://skin/"):], skin_files, "skin texture")
                 elif value.endswith((".png", ".jpg", ".webp")):
                     skin_asset = f"media/{value}"
                     script_asset = f"resources/skins/Default/media/{value}"
-                    if skin_asset not in skin_files and script_asset not in files:
+                    if (skin_asset not in skin_files and script_asset not in files
+                            and value.casefold() not in packed_textures):
                         raise PackageError(f"{addon}/{name} uses missing texture {value}")
 
 
 def build(project, output, expected_version=None):
     # Read and validate both inputs before changing an existing candidate.
-    addons = {addon: read_addon(project / "addons" / addon) for addon in ADDONS}
+    addons = {"script.tacto": read_addon(project / "addons" / "script.tacto")}
+    with tempfile.TemporaryDirectory() as stage:
+        skin = Path(stage) / "skin.tacto"
+        assemble_skin(project / "addons" / "skin.tacto", skin)
+        addons["skin.tacto"] = read_addon(skin)
     validate_layout_resources(addons)
     project_license = project / "LICENSE"
     if project_license.is_file():
@@ -165,7 +194,7 @@ def main():
     args = parser.parse_args()
     try:
         version = build(PROJECT, args.output, args.expect_version)
-    except (PackageError, OSError) as exc:
+    except (ValueError, OSError) as exc:
         parser.exit(1, f"{exc}\n")
     print(f"Built Tacto {version} in {args.output.resolve()}")
 

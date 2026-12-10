@@ -10,6 +10,9 @@ from xml.etree import ElementTree as ET
 from PIL import Image, ImageDraw
 
 
+MOON_PLOT = "A lighthouse keeper follows the last boat home."
+
+
 def write_xml(path, root):
     ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
 
@@ -30,6 +33,13 @@ def fixture_art(folder, rgb):
     draw.polygon([(0, 672), (200, 445), (375, 552), (480, 472), (480, 680), (0, 680)],
                  fill=(26, 43, 56))
     image.save(folder / "poster.jpg", quality=90)
+    backdrop = Image.new("RGB", (960, 540), rgb)
+    scenery = ImageDraw.Draw(backdrop)
+    scenery.ellipse((640, 40, 810, 210), fill=(224, 195, 139))
+    scenery.polygon([(0, 310), (300, 160), (510, 330), (730, 215), (960, 340),
+                     (960, 540), (0, 540)], fill=(47, 86, 94))
+    scenery.rectangle((0, 425, 960, 540), fill=(26, 43, 56))
+    backdrop.save(folder / "fanart.jpg", quality=90)
 
 
 def generate_media(media, userdata):
@@ -61,19 +71,22 @@ def generate_media(media, userdata):
     ]:
         folder = media / "movies" / title
         folder.mkdir()
-        movie = element("movie", title=title, year=2024)
+        movie = element("movie", title=title, year=2024, premiered="2024-05-12",
+                        genre="Adventure", director="Alex Rivers",
+                        plot=MOON_PLOT if title == "Moon Harbour" else f"A day in the life of {title}.")
+        movie.append(element("actor", name="Robin Vale", role="Harbourmaster"))
         if movieset:
             ET.SubElement(ET.SubElement(movie, "set"), "name").text = movieset
-        if title == "Moon Harbour":
-            fixture_art(folder, (64, 89, 121))
+        fixture_art(folder, (64, 89, 121) if title == "Moon Harbour" else (64 + len(title) * 3, 99, 104))
+        for artwork in ("poster", "fanart"):
+            os.link(folder / f"{artwork}.jpg", folder / f"{title}-{artwork}.jpg")
         ET.SubElement(movie, "uniqueid", type="tacto", default="true").text = title
         write_xml(folder / f"{title}.nfo", movie)
         os.link(clip, folder / f"{title}.mkv")
     for series in ("Bluey", "Outside Series"):
         folder = media / "tvshows" / series
         folder.mkdir()
-        if series == "Bluey":
-            fixture_art(folder, (91, 128, 146))
+        fixture_art(folder, (91, 128, 146) if series == "Bluey" else (110, 90, 129))
         show = element("tvshow", title=series)
         ET.SubElement(show, "uniqueid", type="tacto", default="true").text = series
         write_xml(folder / "tvshow.nfo", show)

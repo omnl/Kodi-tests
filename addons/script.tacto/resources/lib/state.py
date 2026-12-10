@@ -1,4 +1,4 @@
-"""Persistent kiosk policy shared by the Kodi window and background monitor."""
+"""Per-profile PIN for the optional skin editing lock."""
 import hashlib
 import hmac
 import json
@@ -15,17 +15,11 @@ class StateError(RuntimeError):
     """Kiosk policy could not be loaded or updated. Keep the UI closed."""
 
 
-def valid_root(root):
-    return (isinstance(root, dict) and set(root) == {"kind", "id", "label"}
-            and root.get("kind") in ("set", "show")
-            and type(root.get("id")) is int and root["id"] > 0
-            and isinstance(root.get("label"), str) and bool(root["label"]))
-
-
 class StateStore:
     def __init__(self, profile_directory):
         self.directory = Path(profile_directory)
-        self.path = self.directory / "kiosk.json"
+        # Separate from the retired movie-set/show scope. Upgrades start in normal Kodi.
+        self.path = self.directory / "skin-kiosk.json"
 
     def _read(self):
         try:
@@ -36,7 +30,7 @@ class StateStore:
         except (ValueError, OSError, RecursionError) as error:
             raise StateError("Kiosk-Daten sind nicht lesbar.") from error
         if not (isinstance(state, dict) and type(state.get("version")) is int
-                and state["version"] == 1 and valid_root(state.get("root"))
+                and state["version"] == 1
                 and isinstance(state.get("salt"), str) and re.fullmatch("[0-9a-f]{32}", state["salt"])
                 and isinstance(state.get("digest"), str) and re.fullmatch("[0-9a-f]{64}", state["digest"])
                 and type(state.get("failures")) is int and 0 <= state["failures"] < 5
@@ -44,9 +38,8 @@ class StateStore:
             raise StateError("Kiosk-Daten sind beschädigt oder stammen aus einer unbekannten Version.")
         return state
 
-    def root(self):
-        state = self._read()
-        return state["root"] if state else None
+    def enabled(self):
+        return self._read() is not None
 
     @contextmanager
     def _transaction(self):
@@ -64,12 +57,6 @@ class StateStore:
                 yield  # closing the descriptor releases the OS lock on both platforms
         except OSError as error:
             raise StateError("Kiosk-Daten konnten nicht sicher gespeichert werden.") from error
-
-    @contextmanager
-    def selection(self):
-        """Serialise a selection with concurrent lock and unlock requests."""
-        with self._transaction():
-            yield self.root()
 
     def _sync_directory(self):
         if os.name == "posix":
@@ -102,16 +89,14 @@ class StateStore:
     def _digest(pin, salt):
         return hashlib.pbkdf2_hmac("sha256", pin.encode("ascii"), bytes.fromhex(salt), 300000).hex()
 
-    def lock(self, root, pin):
-        if not valid_root(root):
-            raise ValueError("Ein Filmset oder eine Serie auswählen.")
+    def lock(self, pin):
         if not isinstance(pin, str) or not re.fullmatch("[0-9]{4,12}", pin):
             raise ValueError("Eine PIN mit 4 bis 12 Ziffern eingeben.")
         with self._transaction():
             if self._read() is not None:
                 raise StateError("Der Kiosk ist bereits gesperrt.")
             salt = secrets.token_hex(16)
-            self._write({"version": 1, "root": dict(root), "salt": salt,
+            self._write({"version": 1, "salt": salt,
                          "digest": self._digest(pin, salt), "failures": 0, "retry_at": 0})
 
     def unlock(self, pin):

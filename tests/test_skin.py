@@ -1,78 +1,54 @@
-"""Check the native Kodi windows that remain available outside the Python dialog."""
-import unittest
+"""Inspect the installable skin, including its standard Kodi windows and actions."""
 from pathlib import Path
+import tempfile
+import unittest
 from xml.etree import ElementTree
+from zipfile import ZipFile
+
+from tools.package import build
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-WINDOWS = PROJECT / "addons/skin.tacto/xml"
-
-
-def parse_window(name):
-    return ElementTree.parse(WINDOWS / (name + ".xml")).getroot()
 
 
 class SkinTest(unittest.TestCase):
-    def test_startup_and_home_offer_only_the_guarded_library(self):
-        self.assertEqual("ReplaceWindow(Home)", parse_window("Startup").findtext("onload"))
-        home = parse_window("Home")
-        self.assertEqual("RunScript(script.tacto)", home.findtext("onload"))
-        self.assertEqual("!System.HasActiveModalDialog", home.find("onload").get("condition"))
-        actions = [element.get("value") for element in home.findall(".//param[@name='action']")]
-        self.assertEqual(["RunScript(script.tacto)"], actions)
-        self.assertFalse(home.findall(".//onclick"))
+    @classmethod
+    def setUpClass(cls):
+        output = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(output.cleanup)
+        version = build(PROJECT, Path(output.name))
+        cls.archive = ZipFile(Path(output.name) / f"skin.tacto-{version}.zip")
+        cls.addClassCleanup(cls.archive.close)
 
-    def test_settings_are_hidden_until_the_browser_verified_an_unlocked_profile(self):
-        includes = parse_window("Includes")
-        check = includes.findtext("expression[@name='TactoAdmin']")
-        self.assertIn("String.IsEqual(Window(Home).Property(tacto.unlocked),true)", check)
-        self.assertIn("!String.IsEqual(Window(Home).Property(Tacto.Guarded),true)", check)
-        for name in ("Settings", "SettingsCategory"):
-            window = parse_window(name)
-            gated = window.find("controls/control[visible='$EXP[TactoAdmin]']")
-            self.assertIsNotNone(gated, name)
-            window.find("controls").remove(gated)
-            # Leaving a directly requested settings window is always allowed.
-            other = window.findall(".//param[@name='action']")
-            self.assertTrue(all(p.get("value") in {"Back", "ReplaceWindow(Home)"} for p in other))
-            self.assertFalse(window.findall(".//control[@type='grouplist']"))
+    def window(self, name):
+        return ElementTree.fromstring(self.archive.read(f"skin.tacto/xml/{name}.xml"))
 
-    def test_both_seek_bars_expose_a_single_large_seek_target_only_for_seekable_media(self):
-        xml = PROJECT / "addons/script.tacto/resources/skins/Default/720p/TactoBrowser.xml"
-        # The companion controls the seek commit so dragging can preview a frame.
-        # The standalone native OSD delegates this action directly to Kodi.
-        for window, action in ((ElementTree.parse(xml).getroot(), None), (parse_window("VideoOSD"), "seek")):
-            sliders = window.findall(".//control[@type='slider']")
-            self.assertEqual(1, len(sliders))
-            slider = sliders[0]
-            self.assertEqual(action, slider.findtext("action"))
-            self.assertEqual("Player.SeekEnabled", slider.findtext("visible"))
-            self.assertGreaterEqual(int(slider.findtext("height")), 48)
-            self.assertGreaterEqual(int(slider.findtext("width")), 512)
-
-    def test_confirmation_dialog_supplies_kodi_core_control_ids(self):
-        # Kodi reuses DialogConfirm.xml when enabling a skin and for OK/progress.
-        dialog = parse_window("DialogConfirm")
-        labels = {c.get("id") for c in dialog.iter("control") if c.get("id")}
-        self.assertTrue({"1", "9", "20"} <= labels)
-        supplied_ids = {p.get("value") for p in dialog.findall(".//param[@name='id']")}
-        self.assertEqual({"10", "11", "12"}, supplied_ids)
-
-    def test_kodi_preloaded_overlays_are_read_only(self):
-        # These are initialized on every Kodi boot, including a locked profile.
-        # Their status controls must never intercept a pointer or dispatch actions.
-        for name in ("DialogVolumeBar", "DialogExtendedProgressBar", "DialogSeekBar"):
+    def test_standard_sections_have_native_windows(self):
+        for name in ("MyVideoNav", "MyMusicNav", "MyPics", "MyFavourites", "AddonBrowser", "FileBrowser",
+                     "MyPVRChannels", "MyPVRGuide", "MyPVRRecordings", "SettingsCategory", "DialogSubtitles"):
             with self.subTest(window=name):
-                window = parse_window(name)
-                types = {control.get("type") for control in window.iter("control")}
-                self.assertLessEqual(types, {"group", "image", "label", "progress"})
-                self.assertFalse(window.findall(".//onclick"))
-        task = parse_window("DialogExtendedProgressBar")
-        self.assertIsNotNone(task.find(".//control[@id='30'][@type='label']"))
-        self.assertIsNotNone(task.find(".//control[@id='31'][@type='label']"))
-        self.assertIsNotNone(task.find(".//control[@id='32'][@type='progress']"))
-        self.assertIn("$EXP[TactoAdmin]", task.findtext(".//visible"))
-        seek = parse_window("DialogSeekBar")
-        self.assertIsNotNone(seek.find(".//control[@id='401'][@type='progress']"))
-        self.assertIn("Window.IsActive(fullscreenvideo)", seek.findtext("visible"))
-        self.assertEqual("timers", parse_window("Timers").tag)
+                self.assertEqual("window", self.window(name).tag)
+        home = self.window("Home")
+        self.assertFalse(any(action.text == "RunScript(script.tacto)" for action in home.findall("onload")))
+        routes = [node.text.casefold() for node in home.iter("onclick") if node.text]
+        self.assertTrue(any("activatewindow(videos," in route for route in routes))
+        self.assertTrue(any("activatewindow(music," in route for route in routes))
+        self.assertTrue(any("activatewindow(pictures" in route for route in routes))
+
+    def test_native_info_preserves_metadata_and_art_controls(self):
+        info = self.window("DialogVideoInfo")
+        fields = ElementTree.tostring(info, encoding="unicode").casefold()
+        for native in ("listitem.plot", "listitem.director", "listitem.art(fanart)", "infodialogpostervar"):
+            self.assertIn(native, fields)
+        self.assertIsNotNone(info.find(".//control[@id='50']"))  # Kodi's cast and crew container
+        self.assertTrue(any(entry.filename.lower().endswith("/media/textures.xbt") for entry in self.archive.infolist()))
+
+    def test_skin_configuration_provides_pin_gated_kiosk_enable(self):
+        settings = self.window("SkinSettings")
+        entry = settings.find(".//control[@id='19200']")
+        self.assertIsNotNone(entry)
+        self.assertTrue(any("runscript(script.tacto,kiosk-enable)" == (action.text or "").casefold()
+                            for action in entry.findall("onclick")))
+        home = self.window("Home")
+        self.assertFalse(any("runscript(script.tacto,kiosk-enable)" == (el.text or "").casefold()
+                             for el in home.iter("onload")))

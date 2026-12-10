@@ -4,6 +4,8 @@
 !addons/**
 !tools/
 !tools/package.py
+!tools/estuary.py
+!tools/native_skin.py
 !tools/generate_previews.py
 !qa/
 !qa/*.py

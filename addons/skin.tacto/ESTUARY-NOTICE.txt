@@ -1,0 +1,12 @@
+Tacto builds on Estuary 4.0.0 from Team Kodi, phil65, Piers and Ichabod Fletchman.
+The native Kodi windows, views, theme assets and translations come from the
+Debian Kodi 21.2+dfsg-4 distribution and upstream Kodi 21.2 Omega. Tacto
+adapts input, playback controls and skin settings. Estuary XML is licensed
+under GPL version 2 and Estuary artwork under CC BY-SA 4.0. Original
+attribution and exceptions are in ESTUARY-LICENSES.txt. Font licenses are
+in fonts/. Tacto's GPL license accompanies this package in LICENSE.
+
+Upstream source:
+https://github.com/xbmc/xbmc/tree/d1a1d48c3cb3722d39264ffdd8132f755ffecd27/addons/skin.estuary
+Debian source and distribution changes:
+https://sources.debian.org/src/kodi/2%3A21.2%2Bdfsg-4/

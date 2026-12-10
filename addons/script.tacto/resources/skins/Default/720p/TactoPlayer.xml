@@ -1,0 +1,410 @@
+<?xml version='1.0' encoding='utf-8'?>
+<window>
+  <defaultcontrol always="true">40</defaultcontrol>
+  <controls>
+    <control type="group">
+      <control type="image">
+        <left>0</left>
+        <top>0</top>
+        <width>1280</width>
+        <height>720</height>
+        <texture>tacto-solid.png</texture>
+        <colordiffuse>FF000000</colordiffuse>
+      </control>
+      <control type="videowindow">
+        <left>0</left>
+        <top>0</top>
+        <width>1280</width>
+        <height>720</height>
+        <visible>![String.IsEqual(Window(Home).Property(Tacto.Scrubbing),true) + String.IsEqual(Window(Home).Property(Tacto.PreviewKind),live)]</visible>
+      </control>
+      <control type="button" id="40">
+        <left>0</left>
+        <top>0</top>
+        <width>1280</width>
+        <height>720</height>
+        <label />
+        <font>font13</font>
+        <textcolor>FFF4F6F3</textcolor>
+        <align>center</align>
+        <aligny>center</aligny>
+        <texturenofocus border="0">tacto-clear.png</texturenofocus>
+        <texturefocus border="12">tacto-clear.png</texturefocus>
+      </control>
+      <control type="button" id="46">
+        <left>0</left>
+        <top>0</top>
+        <width>435</width>
+        <height>720</height>
+        <label />
+        <font>font13</font>
+        <textcolor>FFF4F6F3</textcolor>
+        <align>center</align>
+        <aligny>center</aligny>
+        <texturenofocus border="0">tacto-clear.png</texturenofocus>
+        <texturefocus border="12">tacto-clear.png</texturefocus>
+      </control>
+      <control type="button" id="47">
+        <left>845</left>
+        <top>0</top>
+        <width>435</width>
+        <height>720</height>
+        <label />
+        <font>font13</font>
+        <textcolor>FFF4F6F3</textcolor>
+        <align>center</align>
+        <aligny>center</aligny>
+        <texturenofocus border="0">tacto-clear.png</texturenofocus>
+        <texturefocus border="12">tacto-clear.png</texturefocus>
+      </control>
+      <control type="group">
+        <visible>String.IsEqual(Window(Home).Property(Tacto.SeekSide),left) + !String.IsEmpty(Window(Home).Property(Tacto.SeekFeedback))</visible>
+        <control type="image">
+          <left>130</left>
+          <top>291</top>
+          <width>174</width>
+          <height>82</height>
+          <texture border="16">tacto-card.png</texture>
+        </control>
+        <control type="label">
+          <left>130</left>
+          <top>291</top>
+          <width>174</width>
+          <height>82</height>
+          <label>$INFO[Window(Home).Property(Tacto.SeekFeedback)]</label>
+          <font>font27</font>
+          <align>center</align>
+          <aligny>center</aligny>
+          <textcolor>FFF4F6F3</textcolor>
+        </control>
+      </control>
+      <control type="group">
+        <visible>String.IsEqual(Window(Home).Property(Tacto.SeekSide),right) + !String.IsEmpty(Window(Home).Property(Tacto.SeekFeedback))</visible>
+        <control type="image">
+          <left>976</left>
+          <top>291</top>
+          <width>174</width>
+          <height>82</height>
+          <texture border="16">tacto-card.png</texture>
+        </control>
+        <control type="label">
+          <left>976</left>
+          <top>291</top>
+          <width>174</width>
+          <height>82</height>
+          <label>$INFO[Window(Home).Property(Tacto.SeekFeedback)]</label>
+          <font>font27</font>
+          <align>center</align>
+          <aligny>center</aligny>
+          <textcolor>FFF4F6F3</textcolor>
+        </control>
+      </control>
+      <control type="group">
+        <visible>String.IsEqual(Window(Home).Property(Tacto.Transport),true)</visible>
+        <control type="image">
+          <left>0</left>
+          <top>450</top>
+          <width>1280</width>
+          <height>270</height>
+          <texture>tacto-transport-fade.png</texture>
+        </control>
+        <control type="label">
+          <left>52</left>
+          <top>527</top>
+          <width>1176</width>
+          <height>35</height>
+          <label>$INFO[VideoPlayer.Title]</label>
+          <font>font14</font>
+          <textcolor>FFF4F6F3</textcolor>
+          <align>left</align>
+          <aligny>center</aligny>
+          <visible>!String.IsEqual(Window(Home).Property(Tacto.Scrubbing),true)</visible>
+        </control>
+        <control type="button" id="41">
+          <left>52</left>
+          <top>622</top>
+          <width>188</width>
+          <height>59</height>
+          <label>$LOCALIZE[36044]</label>
+          <font>font13</font>
+          <textcolor>00FFFFFF</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <texturenofocus border="12">tacto-button.png</texturenofocus>
+          <texturefocus border="12">tacto-hover.png</texturefocus>
+          <focusedcolor>00FFFFFF</focusedcolor>
+          <disabledcolor>00FFFFFF</disabledcolor>
+          <shadowcolor>00FFFFFF</shadowcolor>
+        </control>
+        <control type="image">
+          <left>128</left>
+          <top>633</top>
+          <width>36</width>
+          <height>36</height>
+          <texture>tacto-stop.png</texture>
+          <aspectratio>keep</aspectratio>
+        </control>
+        <control type="label">
+          <left>456</left>
+          <top>621</top>
+          <width>368</width>
+          <height>60</height>
+          <label>$INFO[Player.Time]   /   $INFO[Player.Duration]</label>
+          <font>font13</font>
+          <textcolor>FFADBECC</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+        </control>
+        <control type="button" id="42">
+          <left>1026</left>
+          <top>622</top>
+          <width>202</width>
+          <height>59</height>
+          <label>$INFO[Window(Home).Property(Tacto.PlayLabel)]</label>
+          <font>font13</font>
+          <textcolor>00FFFFFF</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <texturenofocus border="12">tacto-button.png</texturenofocus>
+          <texturefocus border="12">tacto-hover.png</texturefocus>
+          <focusedcolor>00FFFFFF</focusedcolor>
+          <disabledcolor>00FFFFFF</disabledcolor>
+          <shadowcolor>00FFFFFF</shadowcolor>
+        </control>
+        <control type="image">
+          <left>1109</left>
+          <top>633</top>
+          <width>36</width>
+          <height>36</height>
+          <texture>tacto-pause.png</texture>
+          <aspectratio>keep</aspectratio>
+          <visible>!Player.Paused</visible>
+        </control>
+        <control type="image">
+          <left>1109</left>
+          <top>633</top>
+          <width>36</width>
+          <height>36</height>
+          <texture>tacto-play.png</texture>
+          <aspectratio>keep</aspectratio>
+          <visible>Player.Paused</visible>
+        </control>
+        <control type="progress">
+          <left>52</left>
+          <top>593</top>
+          <width>1176</width>
+          <height>6</height>
+          <info>Player.Progress</info>
+          <visible>Player.SeekEnabled + !String.IsEqual(Window(Home).Property(Tacto.Scrubbing),true)</visible>
+          <texturebg colordiffuse="FF40525D">tacto-solid.png</texturebg>
+          <midtexture colordiffuse="FF81E5CC">tacto-solid.png</midtexture>
+        </control>
+        <control type="progress" id="51">
+          <left>52</left>
+          <top>592</top>
+          <width>1176</width>
+          <height>8</height>
+          <visible>Player.SeekEnabled + String.IsEqual(Window(Home).Property(Tacto.Scrubbing),true)</visible>
+          <texturebg colordiffuse="FF40525D">tacto-solid.png</texturebg>
+          <midtexture colordiffuse="FF81E5CC">tacto-solid.png</midtexture>
+        </control>
+        <control type="slider" id="43">
+          <left>52</left>
+          <top>570</top>
+          <width>1176</width>
+          <height>52</height>
+          <orientation>horizontal</orientation>
+          <visible>Player.SeekEnabled</visible>
+          <texturesliderbar colordiffuse="FFFFFFFF">seek-area.png</texturesliderbar>
+          <textureslidernib colordiffuse="FF81E5CC">seek-thumb.png</textureslidernib>
+          <textureslidernibfocus colordiffuse="FFF4F6F3">seek-thumb.png</textureslidernibfocus>
+        </control>
+        <control type="button" id="44">
+          <left>276</left>
+          <top>622</top>
+          <width>160</width>
+          <height>59</height>
+          <label>−10 s</label>
+          <font>font13</font>
+          <textcolor>00FFFFFF</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <texturenofocus border="12">tacto-button.png</texturenofocus>
+          <texturefocus border="12">tacto-hover.png</texturefocus>
+          <visible>Player.SeekEnabled</visible>
+          <focusedcolor>00FFFFFF</focusedcolor>
+          <disabledcolor>00FFFFFF</disabledcolor>
+          <shadowcolor>00FFFFFF</shadowcolor>
+        </control>
+        <control type="image">
+          <left>338</left>
+          <top>633</top>
+          <width>36</width>
+          <height>36</height>
+          <texture>tacto-back10.png</texture>
+          <aspectratio>keep</aspectratio>
+          <visible>Player.SeekEnabled</visible>
+        </control>
+        <control type="button" id="45">
+          <left>834</left>
+          <top>622</top>
+          <width>160</width>
+          <height>59</height>
+          <label>+10 s</label>
+          <font>font13</font>
+          <textcolor>00FFFFFF</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <texturenofocus border="12">tacto-button.png</texturenofocus>
+          <texturefocus border="12">tacto-hover.png</texturefocus>
+          <visible>Player.SeekEnabled</visible>
+          <focusedcolor>00FFFFFF</focusedcolor>
+          <disabledcolor>00FFFFFF</disabledcolor>
+          <shadowcolor>00FFFFFF</shadowcolor>
+        </control>
+        <control type="image">
+          <left>896</left>
+          <top>633</top>
+          <width>36</width>
+          <height>36</height>
+          <texture>tacto-forward10.png</texture>
+          <aspectratio>keep</aspectratio>
+          <visible>Player.SeekEnabled</visible>
+        </control>
+        <control type="group" id="49">
+          <left>502</left>
+          <top>374</top>
+          <width>276</width>
+          <height>196</height>
+          <visible>String.IsEqual(Window(Home).Property(Tacto.Scrubbing),true)</visible>
+          <control type="group">
+            <visible>!String.IsEmpty(Window(Home).Property(Tacto.PreviewImage)) | String.IsEqual(Window(Home).Property(Tacto.PreviewKind),live)</visible>
+            <control type="image">
+              <left>0</left>
+              <top>0</top>
+              <width>276</width>
+              <height>196</height>
+              <texture border="16">tacto-card.png</texture>
+            </control>
+            <control type="image">
+              <left>10</left>
+              <top>9</top>
+              <width>256</width>
+              <height>144</height>
+              <texture>tacto-solid.png</texture>
+              <colordiffuse>FF080D12</colordiffuse>
+            </control>
+            <control type="image">
+              <left>10</left>
+              <top>9</top>
+              <width>256</width>
+              <height>144</height>
+              <texture>$INFO[Window(Home).Property(Tacto.PreviewImage)]</texture>
+              <aspectratio>keep</aspectratio>
+              <visible>!String.IsEmpty(Window(Home).Property(Tacto.PreviewImage))</visible>
+            </control>
+            <control type="videowindow">
+              <left>10</left>
+              <top>9</top>
+              <width>256</width>
+              <height>144</height>
+              <visible>String.IsEqual(Window(Home).Property(Tacto.PreviewKind),live)</visible>
+            </control>
+            <control type="button" id="54">
+              <left>10</left>
+              <top>9</top>
+              <width>256</width>
+              <height>144</height>
+              <label />
+              <font>font13</font>
+              <textcolor>FFF4F6F3</textcolor>
+              <align>center</align>
+              <aligny>center</aligny>
+              <texturenofocus border="0">tacto-clear.png</texturenofocus>
+              <texturefocus border="12">tacto-clear.png</texturefocus>
+            </control>
+          </control>
+          <control type="image">
+            <left>64</left>
+            <top>151</top>
+            <width>148</width>
+            <height>45</height>
+            <texture border="12">tacto-card.png</texture>
+            <visible>String.IsEmpty(Window(Home).Property(Tacto.PreviewImage)) + !String.IsEqual(Window(Home).Property(Tacto.PreviewKind),live)</visible>
+          </control>
+          <control type="label">
+            <left>10</left>
+            <top>151</top>
+            <width>256</width>
+            <height>44</height>
+            <label>$INFO[Window(Home).Property(Tacto.PreviewTime)]</label>
+            <font>font14</font>
+            <align>center</align>
+            <aligny>center</aligny>
+            <textcolor>FFF4F6F3</textcolor>
+          </control>
+        </control>
+        <control type="group">
+          <visible>!String.IsEqual(Window(Home).Property(Tacto.Scrubbing),true)</visible>
+          <control type="button" id="48">
+            <left>550</left>
+            <top>321</top>
+            <width>180</width>
+            <height>78</height>
+            <font>font13</font>
+            <align>left</align>
+            <textoffsetx>59</textoffsetx>
+            <aligny>center</aligny>
+            <textcolor>00FFFFFF</textcolor>
+            <label>$INFO[Window(Home).Property(Tacto.PlayLabel)]</label>
+            <texturefocus border="16">tacto-hover.png</texturefocus>
+            <texturenofocus border="16">tacto-button.png</texturenofocus>
+            <focusedcolor>00FFFFFF</focusedcolor>
+            <disabledcolor>00FFFFFF</disabledcolor>
+            <shadowcolor>00FFFFFF</shadowcolor>
+          </control>
+          <control type="image">
+            <left>622</left>
+            <top>342</top>
+            <width>36</width>
+            <height>36</height>
+            <texture>tacto-pause.png</texture>
+            <aspectratio>keep</aspectratio>
+            <visible>!Player.Paused</visible>
+          </control>
+          <control type="image">
+            <left>622</left>
+            <top>342</top>
+            <width>36</width>
+            <height>36</height>
+            <texture>tacto-play.png</texture>
+            <aspectratio>keep</aspectratio>
+            <visible>Player.Paused</visible>
+          </control>
+        </control>
+        <control type="button" id="55">
+          <left>1158</left>
+          <top>30</top>
+          <width>70</width>
+          <height>64</height>
+          <label>$LOCALIZE[10114]</label>
+          <font>font13</font>
+          <textcolor>00FFFFFF</textcolor>
+          <texturenofocus>tacto-button.png</texturenofocus>
+          <texturefocus>tacto-hover.png</texturefocus>
+          <focusedcolor>00FFFFFF</focusedcolor>
+          <disabledcolor>00FFFFFF</disabledcolor>
+          <shadowcolor>00FFFFFF</shadowcolor>
+        </control>
+        <control type="image">
+          <left>1175</left>
+          <top>44</top>
+          <width>36</width>
+          <height>36</height>
+          <texture>tacto-more.png</texture>
+          <aspectratio>keep</aspectratio>
+        </control>
+      </control>
+    </control>
+  </controls>
+</window>

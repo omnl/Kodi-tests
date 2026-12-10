@@ -1,7 +1,9 @@
 import hashlib
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from tools.package import PackageError, build
@@ -11,6 +13,11 @@ class PackageTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        # Exercise package validation with a tiny synthetic skin. Live Kodi
+        # and the native-skin tests use the full pinned Estuary assembly.
+        assembly = patch("tools.package.assemble_skin", side_effect=lambda src, dst: shutil.copytree(src, dst, symlinks=True))
+        assembly.start()
+        self.addCleanup(assembly.stop)
         self.project = Path(self.temp.name)
         self.script = self.project / "addons" / "script.tacto"
         self.skin = self.project / "addons" / "skin.tacto"

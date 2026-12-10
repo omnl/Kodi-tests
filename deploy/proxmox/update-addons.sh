@@ -53,7 +53,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$work/src" "$work/packages"
-git -C "$repo" archive "$revision" addons tools/package.py LICENSE 9>&- | tar -xf - -C "$work/src"
+git -C "$repo" archive "$revision" addons tools LICENSE 9>&- | tar -xf - -C "$work/src"
 python3 "$work/src/tools/package.py" --output "$work/packages" 9>&-
 cp -- "$dir/update-guest.py" "$work/packages/"
 tar -czf "$work/update.tar.gz" -C "$work/packages" .
