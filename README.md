@@ -2,6 +2,8 @@
 
 Tacto ist ein deutschsprachiger Touch-Skin für die lokale Videobibliothek in Kodi 21 (Omega). Die Oberfläche ist für Tablets und fest montierte Displays im Querformat entworfen. Eine Filmkachel startet bei der ersten Berührung die Wiedergabe. Ein Filmset oder eine Serie öffnet sich mit derselben Geste. Poster, Titel und die gesamte Fläche darum bilden ein gemeinsames Touchziel.
 
+![Tactos Startansicht mit den drei direkt bedienbaren Bereichen Filme, Filmsets und Serien, aufgenommen im Android-Emulator mit Kodi 21.3.](docs/screenshots/android-home.png)
+
 ## Installieren
 
 1. Kodi 21 starten. Filme und Serien müssen bereits in der Kodi-Videobibliothek erfasst sein. Für den Filmset-Kiosk muss Kodi die Filme einem Filmset zugeordnet haben.

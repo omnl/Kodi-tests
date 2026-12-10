@@ -106,9 +106,9 @@ def settings(userdata, skin):
         "services.webserver": "true", "services.webserverport": "8080",
         "services.webserverusername": "tacto-qa", "services.webserverpassword": "local-fixture",
         "services.webserverauthentication": "true", "screensaver.mode": "",
-        "screensaver.time": "0", "powermanagement.displaysoff": "0",
+        "powermanagement.displaysoff": "0",
         "lookandfeel.skin": skin, "input.enablemouse": "true",
-        "videoplayer.autoplaynextitem": "", "addons.updatemode": "2",
+        "videoplayer.autoplaynextitem": "",
         "videoscreen.screen": "0", "videoplayer.startfullscreen": "true"
     }
     for key, value in settings.items():

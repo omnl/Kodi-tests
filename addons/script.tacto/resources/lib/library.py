@@ -15,7 +15,8 @@ TITLE_SORT = {"method": "label", "order": "ascending"}
 
 def _art(row):
     art = row.get("art") or {}
-    return row.get("thumbnail") or art.get("poster") or art.get("thumb") or art.get("tvshow.poster") or ""
+    return (art.get("landscape") or art.get("poster") or art.get("thumb")
+            or art.get("tvshow.poster") or row.get("thumbnail") or "")
 
 
 def _subtitle(row):

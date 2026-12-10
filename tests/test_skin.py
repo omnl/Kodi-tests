@@ -55,3 +55,22 @@ class SkinTest(unittest.TestCase):
         self.assertTrue({"1", "9", "20"} <= labels)
         supplied_ids = {p.get("value") for p in dialog.findall(".//param[@name='id']")}
         self.assertEqual({"10", "11", "12"}, supplied_ids)
+
+    def test_kodi_preloaded_overlays_are_read_only(self):
+        # These are initialized on every Kodi boot, including a locked profile.
+        # Their status controls must never intercept a pointer or dispatch actions.
+        for name in ("DialogVolumeBar", "DialogExtendedProgressBar", "DialogSeekBar"):
+            with self.subTest(window=name):
+                window = parse_window(name)
+                types = {control.get("type") for control in window.iter("control")}
+                self.assertLessEqual(types, {"group", "image", "label", "progress"})
+                self.assertFalse(window.findall(".//onclick"))
+        task = parse_window("DialogExtendedProgressBar")
+        self.assertIsNotNone(task.find(".//control[@id='30'][@type='label']"))
+        self.assertIsNotNone(task.find(".//control[@id='31'][@type='label']"))
+        self.assertIsNotNone(task.find(".//control[@id='32'][@type='progress']"))
+        self.assertIn("$EXP[TactoAdmin]", task.findtext(".//visible"))
+        seek = parse_window("DialogSeekBar")
+        self.assertIsNotNone(seek.find(".//control[@id='401'][@type='progress']"))
+        self.assertIn("Window.IsActive(fullscreenvideo)", seek.findtext("visible"))
+        self.assertEqual("timers", parse_window("Timers").tag)

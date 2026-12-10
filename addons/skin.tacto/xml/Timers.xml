@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<timers>
+  <timer>
+    <name>native_transport</name>
+    <description>Dismiss the native transport after five seconds of uninterrupted playback without input.</description>
+    <start reset="true">Window.IsActive(videoosd) + Player.Playing + !Player.Paused</start>
+    <reset>!System.IdleTime(1) | Player.Seeking | Player.Paused</reset>
+    <stop>!Window.IsActive(videoosd) | [Player.Playing + !Player.Paused + System.IdleTime(5) + Integer.IsGreaterOrEqual(Skin.TimerElapsedSecs(native_transport),5)]</stop>
+    <onstop>Dialog.Close(videoosd)</onstop>
+  </timer>
+</timers>

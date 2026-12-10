@@ -167,6 +167,15 @@ class TouchSmoke:
         locked = self.expect(View='set', Title='Disney', Locked='true')
         assert set(entries(locked)) == {'Moon Harbour', 'Paper Boats'}, locked
         self.capture('03-scoped-set', 'Disney')
+        # Kodi can keep drawing our dialog after failing to load a native skin window.
+        # Read the current run's renderer log before marking the installation accepted.
+        kodi_log = self.output / 'kodi.log'
+        adb('pull', PROFILE / 'temp/kodi.log', kodi_log)
+        missing = [line for line in kodi_log.read_text(errors='replace').splitlines()
+                   if 'Unable to load window XML:' in line and '/skin.tacto/' in line]
+        if missing:
+            raise AssertionError('Kodi could not load these skin windows:\n' + '\n'.join(missing))
+        self.log('native-window-load-check', missing=missing)
         (self.output / 'passed.json').write_text(json.dumps({
             'status': 'passed', 'kodi': '21.3 Omega', 'api': shell('getprop', 'ro.build.version.sdk'),
             'abi': shell('getprop', 'ro.product.cpu.abi'), 'input': 'Android touchscreen MotionEvents',

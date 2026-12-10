@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<window>
+  <zorder>4</zorder>
+  <controls>
+    <control type="group">
+      <visible>!Window.IsActive(startup)</visible>
+      <control type="image">
+        <left>448</left>
+        <top>12</top>
+        <width>384</width>
+        <height>74</height>
+        <texture border="16" colordiffuse="surface">surface.png</texture>
+      </control>
+      <control type="label">
+        <left>468</left>
+        <top>20</top>
+        <width>216</width>
+        <height>34</height>
+        <font>font12</font>
+        <label>$LOCALIZE[13376]</label>
+      </control>
+      <control type="label">
+        <left>650</left>
+        <top>20</top>
+        <width>162</width>
+        <height>34</height>
+        <align>right</align>
+        <font>font12</font>
+        <label>$INFO[Player.Volume]</label>
+        <visible>!Player.Muted</visible>
+      </control>
+      <control type="label">
+        <left>652</left>
+        <top>20</top>
+        <width>160</width>
+        <height>34</height>
+        <align>right</align>
+        <font>font12</font>
+        <label>$LOCALIZE[31024]</label>
+        <visible>Player.Muted</visible>
+      </control>
+      <control type="progress">
+        <left>468</left>
+        <top>62</top>
+        <width>344</width>
+        <height>6</height>
+        <info>Player.Volume</info>
+      </control>
+    </control>
+  </controls>
+</window>

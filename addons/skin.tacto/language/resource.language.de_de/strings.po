@@ -99,3 +99,7 @@ msgstr "Fertig"
 msgctxt "#31023"
 msgid "Symbols"
 msgstr "Symbole"
+
+msgctxt "#31024"
+msgid "Muted"
+msgstr "Stumm"
