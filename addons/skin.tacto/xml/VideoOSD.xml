@@ -84,6 +84,18 @@
         <param name="label" value="$LOCALIZE[31008]" />
         <param name="action" value="Dialog.Close(videoosd)" />
       </include>
+      <control type="slider" id="206">
+        <left>68</left>
+        <top>510</top>
+        <width>1140</width>
+        <height>52</height>
+        <orientation>horizontal</orientation>
+        <action>seek</action>
+        <visible>Player.SeekEnabled</visible>
+        <texturesliderbar colordiffuse="FFFFFFFF">seek-area.png</texturesliderbar>
+        <textureslidernib colordiffuse="FF81E5CC">seek-thumb.png</textureslidernib>
+        <textureslidernibfocus colordiffuse="FFF4F6F3">seek-thumb.png</textureslidernibfocus>
+      </control>
     </control>
   </controls>
 </window>

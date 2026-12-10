@@ -2,7 +2,7 @@
 <window>
   <defaultcontrol always="true">101</defaultcontrol>
   <backgroundcolor>canvas</backgroundcolor>
-  <onload>RunScript(script.tacto)</onload>
+  <onload condition="!System.HasActiveModalDialog">RunScript(script.tacto)</onload>
   <controls>
     <control type="image">
       <left>124</left>

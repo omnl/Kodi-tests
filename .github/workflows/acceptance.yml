@@ -11,9 +11,14 @@ permissions:
   contents: read
 
 jobs:
+  android-touch:
+    uses: ./.github/workflows/android-touch.yml
+
   acceptance:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      package_digest: ${{ steps.accepted.outputs.package_digest }}
     env:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
@@ -55,12 +60,37 @@ jobs:
           retention-days: 14
 
       - name: Verify the accepted installables
+        id: accepted
         run: |
           diff -r dist "$RUNNER_TEMP/rebuilt"
-          cd dist && sha256sum --strict -c SHA256SUMS
+          cd dist
+          sha256sum --strict -c SHA256SUMS
+          echo "package_digest=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  release-candidate:
+    if: ${{ github.event_name != 'pull_request' }}
+    needs: [acceptance, android-touch]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out accepted source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Match release bytes to both accepted installations
+        env:
+          LINUX_DIGEST: ${{ needs.acceptance.outputs.package_digest }}
+          ANDROID_DIGEST: ${{ needs.android-touch.outputs.package_digest }}
+        run: |
+          python3 tools/package.py --output dist
+          cd dist
+          sha256sum --strict -c SHA256SUMS
+          digest="$(sha256sum SHA256SUMS | cut -d' ' -f1)"
+          test "$digest" = "$LINUX_DIGEST"
+          test "$digest" = "$ANDROID_DIGEST"
 
       - name: Keep accepted release candidate
-        if: ${{ success() && github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tacto-candidate-${{ github.sha }}

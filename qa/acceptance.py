@@ -231,6 +231,12 @@ def test(kodi):
     kodi.start("skin.tacto")
     expect(View="home", Locked="false")
     screenshot("01-home", "Film")
+    tap(*ADMIN)
+    wait_for("unlocked Kodi settings", lambda: rpc("XBMC.GetInfoBooleans",
+             booleans=["Window.IsActive(settings)"])["Window.IsActive(settings)"])
+    screenshot("01-settings")
+    tap(195, 637)
+    expect(View="home", Locked="false")
     choose("Filme")
     movies = expect(View="movies", Page="1")
     assert len(entries(movies)) == 6, movies
@@ -254,14 +260,29 @@ def test(kodi):
         tap(640, 360)
     expect(View="player", Transport="true")
     tap(1140, 649)
-    def paused():
-        return any(rpc("Player.GetProperties", playerid=p["playerid"], properties=["speed"])["speed"] == 0
-                   for p in rpc("Player.GetActivePlayers"))
-    wait_for("touch pause", paused)
+    player_id, = [p["playerid"] for p in rpc("Player.GetActivePlayers") if p["type"] == "video"]
+
+    def player_value(key):
+        return rpc("Player.GetProperties", playerid=player_id, properties=[key])[key]
+
+    wait_for("touch pause", lambda: player_value("speed") == 0)
+    tap(640, 596)
+    wait_for("touch seek to midpoint", lambda: 42 <= player_value("percentage") <= 58)
+    before_skip = player_value("percentage")
+    tap(914, 649)
+    wait_for("touch skip forward 10 seconds", lambda: 8 < player_value("percentage") - before_skip < 14)
+    tap(356, 649)
+    wait_for("touch skip back 10 seconds", lambda: abs(player_value("percentage") - before_skip) < 3)
     screenshot("02-movie-playback")
     tap(135, 649)
     expect(View="set", Title="Disney", Locked="true")
     wait_for("playback stopped", lambda: not rpc("Player.GetActivePlayers"))
+    outside = next(row for row in rpc("VideoLibrary.GetMovies")["movies"] if row["label"] == "Quiet Roads")
+    rpc("Player.Open", item={"movieid": outside["movieid"]})
+    # RPC queues the request. Allow it to launch before measuring the watchdog's final state.
+    time.sleep(2)
+    wait_for("guard stops unrelated movie", lambda: not rpc("Player.GetActivePlayers"), seconds=5)
+    expect(View="set", Title="Disney", Locked="true")
 
     kodi.stop()
     kodi.start("skin.tacto")

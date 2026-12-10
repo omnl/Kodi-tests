@@ -1,0 +1,43 @@
+name: Android touch input
+
+on:
+  workflow_call:
+    outputs:
+      package_digest:
+        description: SHA-256 of the tested package checksum file
+        value: ${{ jobs.touch.outputs.package_digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  touch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      package_digest: ${{ steps.digest.outputs.package_digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Package add-ons
+        run: python3 tools/package.py --output dist
+      - name: Install fixture and screen-recognition tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-pil tesseract-ocr tesseract-ocr-eng acl
+      - name: Run Kodi on a disposable Android touchscreen emulator
+        run: bash qa/android/run.sh dist android-results
+      - name: Record accepted package digest
+        id: digest
+        run: |
+          (cd dist && sha256sum --strict -c SHA256SUMS)
+          echo "package_digest=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Keep Android screenshots and device logs
+        if: ${{ !cancelled() && hashFiles('android-results/**') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-touch-${{ github.run_id }}-${{ github.run_attempt }}
+          path: android-results/
+          if-no-files-found: error
+          retention-days: 14

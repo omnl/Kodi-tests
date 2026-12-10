@@ -1,0 +1,50 @@
+# Tacto für Kodi
+
+Tacto ist ein deutschsprachiger Touch-Skin für die lokale Videobibliothek in Kodi 21 (Omega). Die Oberfläche ist für Tablets und fest montierte Displays im Querformat entworfen. Eine Filmkachel startet bei der ersten Berührung die Wiedergabe. Ein Filmset oder eine Serie öffnet sich mit derselben Geste. Poster, Titel und die gesamte Fläche darum bilden ein gemeinsames Touchziel.
+
+## Installieren
+
+1. Kodi 21 starten. Filme und Serien müssen bereits in der Kodi-Videobibliothek erfasst sein. Für den Filmset-Kiosk muss Kodi die Filme einem Filmset zugeordnet haben.
+2. Die beiden ZIP-Dateien derselben Tacto-Version herunterladen. In Kodi unter **Einstellungen → Add-ons → Aus ZIP-Datei installieren** zuerst `script.tacto`, danach `skin.tacto` installieren. Falls Kodi die Installation blockiert, kann der Betreiber unter **System → Add-ons** die Installation aus unbekannten Quellen vorübergehend erlauben.
+3. Unter **Benutzeroberfläche → Skin** Tacto auswählen und den Skinwechsel bestätigen. Für Touch muss Kodi die Maus- und Touchscreen-Unterstützung aktiviert haben.
+4. Auf dem Startbildschirm **Filme**, **Filmsets** oder **Serien** antippen. Seiten lassen sich über die grossen Seitentasten wechseln. Auf Geräten, die Kodi-Wischgesten liefern, funktioniert auch ein horizontaler Wisch.
+
+In den freien Bibliotheksansichten filtert **Titel suchen** die aktuelle Liste. Der integrierte Player bietet Pause, Sprünge um zehn Sekunden und eine Zeitleiste zum Antippen und Ziehen. Beim Beenden der Wiedergabe erscheint die vorherige Ansicht wieder.
+
+Adamsbuilds’ [Rotary](https://adamsbuilds.github.io/repo/) diente als Gestaltungsreferenz für die Bedienung auf Mobilgeräten. Tactos Skin, Grafiken und Navigationscode wurden eigenständig entwickelt.
+
+## Einen Bereich sperren
+
+| Gewünschter Bereich | Bedienung | Verhalten bei aktivem Kiosk |
+| --- | --- | --- |
+| Disney-Filmset | **Filmsets → Disney → Kiosk starten** | Nur die zum gewählten Set gehörenden Filme werden angezeigt und abgespielt. |
+| Serie Bluey | **Serien → Bluey → Kiosk starten** | Staffeln und Folgen bleiben erreichbar. Zurück führt von der Staffel zu Bluey und endet dort. |
+
+Beim Sperren eine PIN mit 4 bis 12 Ziffern zweimal eingeben. **Entsperren** verlangt dieselbe PIN. Der Kiosk merkt sich den gewählten Bereich im aktiven Kodi-Profil und öffnet ihn nach einem Neustart wieder. Fünf falsche Eingaben lösen eine 30-sekündige Wartezeit aus. Die Verbindung zur Bibliothek wird über Typ und Datenbank-ID geprüft. Wird ein gesperrter Titel gelöscht oder umbenannt, kann der Betreiber mit der PIN entsperren und den Bereich neu wählen.
+
+Der Kiosk gilt für die Kodi-Oberfläche bei aktivem Tacto-Skin. Für ein öffentlich zugängliches Gerät gehören App-Pinning oder ein gesperrtes Betriebssystemkonto und der Schutz des Profilverzeichnisses zur Geräteeinrichtung. Wer administrative Kontrolle über das Betriebssystem, andere Kodi-Add-ons oder eine freigegebene Kodi-Fernsteuerung hat, hat eigene Zugriffsmöglichkeiten. Der Test-HTTP-Server läuft ausschliesslich in der isolierten Testumgebung.
+
+**Wiederherstellung durch den Gerätebetreiber.** Bei verlorener PIN Kodi vollständig beenden und die Datei `special://profile/addon_data/script.tacto/kiosk.json` im aktiven Benutzerprofil sichern und aus diesem Verzeichnis verschieben. Beim nächsten Start öffnet Tacto die freie Bibliothek. Beschädigte Sperrdaten lassen die Oberfläche bis zur Reparatur gesperrt.
+
+## Bauen und prüfen
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 tools/package.py --output dist --expect-version 0.1.0
+(cd dist && sha256sum -c SHA256SUMS)
+bash qa/run-kodi-vm.sh dist qa-results
+```
+
+Die Python-Tests prüfen die Navigation, die Eingabeziele, den gesperrten Bereich, die PIN-Persistenz und das Paketformat. Der VM-Test startet echtes Kodi mit generierten lokalen Testvideos. Er vergleicht die sichtbaren Titel per OCR, prüft die tatsächlich laufende Wiedergabe und startet Kodi für die Persistenztests neu. Das Produktionsprofil wird dabei nicht benötigt. Voraussetzungen und Testausgaben sind in [qa/README.md](qa/README.md) beschrieben.
+
+Eine zweite VM startet Kodi 21.3 in einem Android-Emulator. Sie sendet Android-Touchereignisse an eine zuvor nicht fokussierte Kachel, wischt durch eine mehrseitige Filmliste und betätigt die Android-Zurück-Taste an der Kiosk-Grenze. Die Einrichtung ist in [qa/android/README.md](qa/android/README.md) beschrieben.
+
+GitHub Actions führt die Abnahme bei Pushes und Pull Requests aus. Die Freigabe prüft, dass Linux und Android dieselben Paket-Prüfsummen getestet haben. Ein erfolgreicher Kandidatenlauf legt die installierbaren ZIPs und `SHA256SUMS` als Workflow-Artefakt ab. Ein Versions-Tag muss mit beiden Add-on-Manifesten übereinstimmen. Ein öffentliches Release wird separat aus den abgenommenen Dateien veröffentlicht.
+
+## Projekt
+
+- `addons/skin.tacto/` enthält die Kodi-Fenster, Schriftdefinitionen und Texturen.
+- `addons/script.tacto/` enthält Touch-Browser, Player, Kiosk-Verwaltung und Hintergrunddienst.
+- `qa/` enthält die visuelle Abnahme. `tools/package.py` erzeugt die Installationspakete.
+
+Quellcode und eigene Grafiken stehen unter GPL-2.0-or-later. Der vollständige Lizenztext steht in [LICENSE](LICENSE).

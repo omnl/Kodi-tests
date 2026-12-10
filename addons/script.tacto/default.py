@@ -40,9 +40,19 @@ def main():
     with single_surface(profile) as acquired:
         if not acquired:
             return
+        # Kodi can post its timed "keep this skin?" dialog just after Home loads.
+        # Leave confirmations accessible, including when the previous skin is restored.
+        monitor = xbmc.Monitor()
+        if monitor.waitForAbort(0.5):
+            return
+        while xbmc.getCondVisibility("System.HasActiveModalDialog"):
+            if xbmc.getSkinDir() != "skin.tacto" or monitor.waitForAbort(0.15):
+                return
+        if xbmc.getSkinDir() != "skin.tacto" or xbmcgui.getCurrentWindowId() != 10000:
+            return
         window = Browser("TactoBrowser.xml", addon.getAddonInfo("path"), "Default", "720p")
         window.configure(profile)
-        monitor = xbmc.Monitor()
+        window.setProperty("Tacto.Surface", "true")
         try:
             window.show()
             while not window.done and not monitor.waitForAbort(0.15):

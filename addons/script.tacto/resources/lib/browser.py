@@ -42,6 +42,7 @@ class Browser(xbmcgui.WindowXMLDialog):
         self.page = 0
         self.rows = []
         self.page_history = []
+        self.query = ""
         self.mode = ""
         self.pin = ""
         self.first_pin = ""
@@ -50,6 +51,8 @@ class Browser(xbmcgui.WindowXMLDialog):
         self.player_started = False
         self.started_at = 0
         self.transport_until = 0
+        self.surface_check_at = time.monotonic() + 2
+        self.hidden_since = None
         self.props = set()
         self.home.clearProperty("tacto.unlocked")
 
@@ -64,6 +67,8 @@ class Browser(xbmcgui.WindowXMLDialog):
 
     def clean(self):
         # Hide all controls before clearing labels to avoid stale pictures on shutdown.
+        if self.mode == "player":
+            self.player.stop()
         self.mode = ""
         self.pin = self.first_pin = ""
         for key in self.props:
@@ -72,6 +77,7 @@ class Browser(xbmcgui.WindowXMLDialog):
             self.home.clearProperty("tacto.unlocked")
 
     def onInit(self):
+        self.hidden_since = None
         self.setProperty("Tacto.Surface", "true")
         self.put("WindowId", xbmcgui.getCurrentWindowDialogId())
         self.put("Active", True)
@@ -87,6 +93,7 @@ class Browser(xbmcgui.WindowXMLDialog):
         try:
             self.nav = Navigator(self.library, self.store)
             self.page_history.clear()
+            self.query = ""
             self.refresh(0)
         except StateError:
             self.block()
@@ -106,8 +113,13 @@ class Browser(xbmcgui.WindowXMLDialog):
 
     def refresh(self, page=None):
         self.message = ""
+        if self.nav.locked or self.nav.current.kind == "home":
+            self.query = ""
         try:
             self.rows = self.nav.children()
+            if self.query:
+                needle = self.query.casefold()
+                self.rows = [row for row in self.rows if needle in row.label.casefold()]
         except LibraryError as exc:
             self.rows = []
             self.message = display(exc)
@@ -141,9 +153,14 @@ class Browser(xbmcgui.WindowXMLDialog):
             "shows": ("Serie", "Serien"), "show": ("Staffel", "Staffeln"),
             "season": ("Folge", "Folgen"),
         }[current.kind]
-        self.put("Summary", "{} {}".format(count, noun[count != 1]))
+        self.put("CanSearch", not locked and current.kind != "home")
+        self.put("Filtered", bool(self.query))
+        self.put("Summary", ('{} Treffer für „{}“'.format(count, display(self.query)) if self.query
+                             else "{} {}".format(count, noun[count != 1])))
         self.put("Empty", not self.rows)
-        self.put("Message", self.message or "Dieser Bereich enthält noch keine Einträge.")
+        self.put("EmptyAction", "Suche löschen" if self.query else "Erneut laden")
+        empty_message = "Keine passenden Titel gefunden." if self.query else "Dieser Bereich enthält noch keine Einträge."
+        self.put("Message", self.message or empty_message)
         self.put("PinStep", "")
         self.render_page()
         self.set_mode("browse", current.kind)
@@ -182,7 +199,8 @@ class Browser(xbmcgui.WindowXMLDialog):
             self.show_transport()
             self.set_mode("player", "player")
         else:
-            self.page_history.append(self.page)
+            self.page_history.append((self.page, self.query))
+            self.query = ""
             self.refresh(0)
 
     def begin_pin(self, step):
@@ -229,7 +247,17 @@ class Browser(xbmcgui.WindowXMLDialog):
             self.put("PinHint", "Entsperren fehlgeschlagen. Bitte erneut versuchen.")
             return
         self.page_history.clear()
+        self.query = ""
         self.refresh(0)
+
+    def search(self):
+        if self.nav.locked or self.nav.current.kind == "home":
+            return
+        keyboard = xbmc.Keyboard(self.query, "Titel in diesem Bereich suchen")
+        keyboard.doModal()
+        if keyboard.isConfirmed() and not self.nav.locked:
+            self.query = keyboard.getText().strip()[:128]
+            self.refresh(0)
 
     def admin(self):
         if self.nav.locked:
@@ -247,7 +275,8 @@ class Browser(xbmcgui.WindowXMLDialog):
             self.pin = self.first_pin = ""
             self.refresh()
         elif self.mode == "browse" and self.nav.back():
-            self.refresh(self.page_history.pop() if self.page_history else 0)
+            page, self.query = self.page_history.pop() if self.page_history else (0, "")
+            self.refresh(page)
 
     def show_transport(self):
         self.transport_until = time.monotonic() + 5
@@ -258,6 +287,22 @@ class Browser(xbmcgui.WindowXMLDialog):
         self.put("PlayLabel", "Fortsetzen" if xbmc.getCondVisibility("Player.Paused") else "Pause")
 
     def tick(self):
+        now = time.monotonic()
+        if now >= self.surface_check_at:
+            self.surface_check_at = now + 0.5
+            if xbmc.getSkinDir() != "skin.tacto":
+                self.done = True
+                return
+            # A host skin reload or Dialog.Close(all) can close a Python dialog
+            # without stopping its interpreter. Release the singleton for Home's retry.
+            if xbmcgui.getCurrentWindowDialogId() in (-1, 0, 9999):
+                if self.hidden_since is None:
+                    self.hidden_since = now
+                elif now - self.hidden_since > 1:
+                    self.done = True
+                    return
+            else:
+                self.hidden_since = None
         if self.mode != "player":
             return
         try:
@@ -308,6 +353,11 @@ class Browser(xbmcgui.WindowXMLDialog):
             elif control == 42 and self.player.isPlayingVideo():
                 self.player.pause()
                 self.show_transport()
+            elif control == 43:
+                # Kodi's native seek slider updates the stream continuously during a drag.
+                self.show_transport()
+            elif control in (44, 45) and xbmc.getCondVisibility("Player.SeekEnabled"):
+                self.skip_seconds(-10 if control == 44 else 10)
         elif self.mode == "error" and control == 25:
             self.load()
         elif self.mode == "browse":
@@ -319,8 +369,22 @@ class Browser(xbmcgui.WindowXMLDialog):
                 self.admin()
             elif control in (22, 23):
                 self.turn(-1 if control == 22 else 1)
-            elif control == 24:
-                self.refresh()
+            elif control == 26:
+                self.search()
+            elif control in (24, 27):
+                self.query = ""
+                self.refresh(0)
+
+    def skip_seconds(self, delta):
+        try:
+            duration = self.player.getTotalTime()
+            if duration > 0:
+                target = min(max(0, self.player.getTime() + delta), max(0, duration - 0.1))
+                self.player.seekTime(target)
+                self.show_transport()
+        except RuntimeError:
+            # The stream may have ended between the visibility check and seek call.
+            return
 
     def onAction(self, action):
         code = action.getId()

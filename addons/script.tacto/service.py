@@ -25,12 +25,17 @@ def rpc(method, params=None):
 
 def protect_playback(root, library, approval, now):
     """Cache positive membership briefly while still checking the active item ID."""
-    for player in rpc("Player.GetActivePlayers"):
+    players = rpc("Player.GetActivePlayers")
+    if not isinstance(players, list):
+        raise ValueError("Invalid Kodi player list")
+    if not players:
+        return None
+    for player in players:
         player_id = player["playerid"]
         allowed = False
         if root and player["type"] == "video":
             item = rpc("Player.GetItem", {"playerid": player_id}).get("item", {})
-            identity = (root["kind"], root["id"], item.get("type"), item.get("id"))
+            identity = (root["kind"], root["id"], root["label"], item.get("type"), item.get("id"))
             if approval is not None and approval[0] == identity and now < approval[1]:
                 allowed = True
             elif library.permits_playback(root, item.get("type"), item.get("id")):
@@ -86,7 +91,7 @@ def run():
                         next_player_check = now + 0.5
                         try:
                             approval = protect_playback(root, library, approval, now)
-                        except (RuntimeError, KeyError, ValueError):
+                        except (RuntimeError, KeyError, TypeError, AttributeError, ValueError):
                             approval = None
                             xbmc.Player().stop()
                     if dialog not in NO_DIALOG and not is_surface(dialog):

@@ -1,0 +1,7 @@
+# Android-Touchtest
+
+`bash qa/android/run.sh dist android-results` startet ein neues AVD mit Android 10 (API 29, x86) auf einem Linux-x86_64-Runner mit KVM. Erforderlich sind Android SDK Command-line Tools, ADB, Java, `/usr/bin/python3` mit Pillow, FFmpeg, Tesseract, curl und `setfacl`. GitHub Actions provisioniert diese Umgebung. Das Skript reserviert Emulator-Port 5582 und den lokalen JSON-RPC-Port 8080.
+
+Der Test installiert die Kandidaten-ZIPs in ein leeres Kodi-Profil und scannt lokale Testmedien. ADB erzeugt Touch-Ereignisse direkt im Android-Eingabesystem. Geprüft werden ein einzelner Tap auf eine zuvor unfokussierte Kategorie, ein horizontaler Wisch von der ersten zur zweiten Filmseite sowie Set-Sperre, PIN-Eingabe und Android-Zurück. Beobachtet werden Kodis Fenster- und Medienzustand sowie per OCR geprüfte Android-Screenshots. Das Manifest `passed.json` entsteht nach allen Prüfungen. Protokolle und Fehlerbild bleiben bei einem Fehlschlag als Actions-Artefakt verfügbar.
+
+Getestet wird das signierte 32-Bit-x86-APK von Kodi 21.3 aus dem [Kodi-Mirror](https://mirrors.kodi.tv/releases/android/x86/). Dateigrösse und SHA-256 sind unabhängig vom Download erfasst. Das Skript prüft zusätzlich per Android `apksigner` die Signatur und den SHA-256-Fingerabdruck des Signaturzertifikats. [Prüfdaten für dieses Release](https://www.apkmirror.com/apk/xbmc-foundation/kodi/kodi-21-3-release/kodi-21-3-3-android-apk-download/)

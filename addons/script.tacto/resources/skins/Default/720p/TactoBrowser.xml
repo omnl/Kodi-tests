@@ -63,6 +63,34 @@
         <texturefocus border="12">tacto-hover.png</texturefocus>
         <visible>!String.IsEmpty(Window(Home).Property(Tacto.AdminLabel))</visible>
       </control>
+      <control type="button" id="27">
+        <left>213</left>
+        <top>24</top>
+        <width>200</width>
+        <height>56</height>
+        <label>Suche löschen</label>
+        <font>font13</font>
+        <textcolor>FFF4F6F3</textcolor>
+        <align>center</align>
+        <aligny>center</aligny>
+        <texturenofocus border="12">tacto-button.png</texturenofocus>
+        <texturefocus border="12">tacto-hover.png</texturefocus>
+        <visible>String.IsEqual(Window(Home).Property(Tacto.Filtered),true)</visible>
+      </control>
+      <control type="button" id="26">
+        <left>850</left>
+        <top>24</top>
+        <width>170</width>
+        <height>56</height>
+        <label>Titel suchen</label>
+        <font>font13</font>
+        <textcolor>FFF4F6F3</textcolor>
+        <align>center</align>
+        <aligny>center</aligny>
+        <texturenofocus border="12">tacto-button.png</texturenofocus>
+        <texturefocus border="12">tacto-hover.png</texturefocus>
+        <visible>String.IsEqual(Window(Home).Property(Tacto.CanSearch),true)</visible>
+      </control>
       <control type="image">
         <left>52</left>
         <top>95</top>
@@ -477,7 +505,7 @@
           <top>356</top>
           <width>248</width>
           <height>62</height>
-          <label>Erneut laden</label>
+          <label>$INFO[Window(Home).Property(Tacto.EmptyAction)]</label>
           <font>font13</font>
           <textcolor>FFF4F6F3</textcolor>
           <align>center</align>
@@ -783,15 +811,15 @@
         <visible>String.IsEqual(Window(Home).Property(Tacto.Transport),true)</visible>
         <control type="image">
           <left>0</left>
-          <top>574</top>
+          <top>508</top>
           <width>1280</width>
-          <height>146</height>
+          <height>212</height>
           <texture>tacto-solid.png</texture>
           <colordiffuse>E6101720</colordiffuse>
         </control>
         <control type="label">
           <left>52</left>
-          <top>582</top>
+          <top>527</top>
           <width>1176</width>
           <height>35</height>
           <label>$INFO[Window(Home).Property(Tacto.Heading)]</label>
@@ -814,9 +842,9 @@
           <texturefocus border="12">tacto-hover.png</texturefocus>
         </control>
         <control type="label">
-          <left>300</left>
+          <left>456</left>
           <top>621</top>
-          <width>680</width>
+          <width>368</width>
           <height>60</height>
           <label>$INFO[Player.Time]   /   $INFO[Player.Duration]</label>
           <font>font13</font>
@@ -836,6 +864,56 @@
           <aligny>center</aligny>
           <texturenofocus border="12">tacto-button.png</texturenofocus>
           <texturefocus border="12">tacto-hover.png</texturefocus>
+        </control>
+        <control type="progress">
+          <left>52</left>
+          <top>593</top>
+          <width>1176</width>
+          <height>6</height>
+          <info>Player.Progress</info>
+          <visible>Player.SeekEnabled</visible>
+          <texturebg colordiffuse="FF40525D">tacto-solid.png</texturebg>
+          <midtexture colordiffuse="FF81E5CC">tacto-solid.png</midtexture>
+        </control>
+        <control type="slider" id="43">
+          <left>52</left>
+          <top>570</top>
+          <width>1176</width>
+          <height>52</height>
+          <orientation>horizontal</orientation>
+          <action>seek</action>
+          <visible>Player.SeekEnabled</visible>
+          <texturesliderbar colordiffuse="FFFFFFFF">special://skin/media/seek-area.png</texturesliderbar>
+          <textureslidernib colordiffuse="FF81E5CC">special://skin/media/seek-thumb.png</textureslidernib>
+          <textureslidernibfocus colordiffuse="FFF4F6F3">special://skin/media/seek-thumb.png</textureslidernibfocus>
+        </control>
+        <control type="button" id="44">
+          <left>276</left>
+          <top>622</top>
+          <width>160</width>
+          <height>59</height>
+          <label>−10 s</label>
+          <font>font13</font>
+          <textcolor>FFF4F6F3</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <texturenofocus border="12">tacto-button.png</texturenofocus>
+          <texturefocus border="12">tacto-hover.png</texturefocus>
+          <visible>Player.SeekEnabled</visible>
+        </control>
+        <control type="button" id="45">
+          <left>834</left>
+          <top>622</top>
+          <width>160</width>
+          <height>59</height>
+          <label>+10 s</label>
+          <font>font13</font>
+          <textcolor>FFF4F6F3</textcolor>
+          <align>center</align>
+          <aligny>center</aligny>
+          <texturenofocus border="12">tacto-button.png</texturenofocus>
+          <texturefocus border="12">tacto-hover.png</texturefocus>
+          <visible>Player.SeekEnabled</visible>
         </control>
       </control>
     </control>
