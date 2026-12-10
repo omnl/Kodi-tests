@@ -42,10 +42,18 @@ public final class TouchDriver extends Instrumentation {
 
     private void move(float x, float y) {
         float startX = lastX, startY = lastY;
-        for (int sample = 1; sample <= 8; sample++) {
-            SystemClock.sleep(10);
-            float fraction = sample / 8f;
+        // Android can resample moving pointers to the display frame time. Bring the
+        // finger to rest, so the last extrapolated coordinate is the held endpoint.
+        final int samples = 12;
+        for (int sample = 1; sample <= samples; sample++) {
+            SystemClock.sleep(16);
+            float remaining = (samples - sample) / (float) samples;
+            float fraction = 1f - remaining * remaining * remaining;
             send(MotionEvent.ACTION_MOVE, startX + (x - startX) * fraction, startY + (y - startY) * fraction);
+        }
+        for (int frame = 0; frame < 3; frame++) {
+            SystemClock.sleep(24);
+            send(MotionEvent.ACTION_MOVE, x, y);
         }
     }
 

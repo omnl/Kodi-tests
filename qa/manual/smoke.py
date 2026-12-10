@@ -177,6 +177,10 @@ def exercise(console, secret, browser_only):
     base = console.url
     if not browser_only:
         wait_for_guest_health()
+        # Repeated idle probes must leave TigerVNC's authentication budget untouched.
+        for number in range(1, 13):
+            compose('exec', '-T', 'kodi', 'python3', '/opt/tacto/demo/desktop.py', '--health')
+            console.record('pre-login health check passed', number)
     wait_console(base)
     # Browser-only mode may be called through a guest SSH tunnel while Kodi is bootstrapping.
     # The challenge and the actual framebuffer are independently verified.
@@ -219,7 +223,8 @@ def exercise(console, secret, browser_only):
     console.pin()
     expect(View='home', Locked='false')
     console.pixels('05-unlocked', 'Mediathek', 'Serien')
-    return ['wrong VNC password rejected', 'real noVNC rendering and pointer input',
+    return ['12 pre-login health checks passed', 'wrong VNC password rejected',
+            'real noVNC rendering and pointer input',
             'loopback-only host port', 'authenticated Kodi JSON-RPC', 'Disney boundary and back',
             'scope after Compose restart', 'PIN unlock in browser']
 

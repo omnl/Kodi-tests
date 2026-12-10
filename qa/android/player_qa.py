@@ -61,17 +61,17 @@ def active_video(title):
     return None
 
 
-def preview_at(kind, target):
-    state = properties('View', 'Scrubbing', 'PreviewImage', 'PreviewTime', 'PreviewPercent', 'PreviewKind')
+def preview_state():
+    return properties('View', 'Scrubbing', 'PreviewImage', 'PreviewTime', 'PreviewPercent', 'PreviewKind')
+
+
+def at_held_target(state, kind, target):
     if state['View'] != 'player' or state['Scrubbing'] != 'true' or state['PreviewKind'] != kind:
-        return None
+        return False
     if not state['PreviewTime'] or not state['PreviewPercent'] or (kind == 'frame' and not state['PreviewImage']):
-        return None
-    # UiAutomation acknowledges delivery before Kodi drains all eight MOVE samples.
-    # The endpoint is rounded to a pixel on a 1176px rail (under 0.05% error).
-    if abs(float(state['PreviewPercent']) - target) > 0.25:
-        return None
-    return state
+        return False
+    # Input injection can be acknowledged before Kodi consumes the held samples.
+    return abs(float(state['PreviewPercent']) - target) <= 0.25
 
 
 def capture_held_preview(ui, adb, kind, target, duration):
@@ -81,14 +81,16 @@ def capture_held_preview(ui, adb, kind, target, duration):
     last = {}
 
     def settled_capture():
-        state = preview_at(kind, target)
-        if not state:
+        state = preview_state()
+        last['before'] = state
+        if not at_held_target(state, kind, target):
             return None
         with path.open('wb') as screenshot:
             adb('exec-out', 'screencap', '-p', stdout=screenshot)
         # Pair a single frame with the same final position on both sides of capture.
         # The decoder and Android compositor can still lag behind the Kodi properties.
-        if preview_at(kind, target) != state:
+        last['after'] = preview_state()
+        if last['after'] != state:
             return None
         left = min(962, max(42, round(52 + 1176 * float(state['PreviewPercent']) / 100 - 138)))
         with Image.open(path) as image:

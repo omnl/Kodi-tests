@@ -226,8 +226,10 @@ def capture_held_preview(name, fraction, kind, channel):
     # pixels against an observation from the final pointer position that stayed
     # constant on both sides of capture. OCR still has to match to the second.
     fields = ("View", "Scrubbing", "PreviewKind", "PreviewImage", "PreviewPercent", "PreviewTime")
+    last_visual_mismatch = None
 
     def capture_if_settled():
+        nonlocal last_visual_mismatch
         state = observe()
         if state["View"] != "player" or state["Scrubbing"] != "true" or state["PreviewKind"] != kind:
             return None
@@ -237,13 +239,22 @@ def capture_held_preview(name, fraction, kind, channel):
             return None
         screenshot(name)
         after = observe()
-        if all(state[field] == after[field] for field in fields):
-            return state
-        return None
+        if any(state[field] != after[field] for field in fields):
+            return None
+        # Kodi can report the new seek position while the video plane still
+        # displays the previous decoded frame. Keep the pointer held until both
+        # the movie marker and its visible caption match this observation.
+        try:
+            assert_preview_pixels(name, state, channel)
+        except AssertionError as mismatch:
+            last_visual_mismatch = str(mismatch)
+            return None
+        return state
 
-    state = wait_for(f"stable {kind} preview at {100 * fraction:.0f}%", capture_if_settled)
-    assert_preview_pixels(name, state, channel)
-    return state
+    try:
+        return wait_for(f"rendered {kind} preview at {100 * fraction:.0f}%", capture_if_settled, 15)
+    except AssertionError as error:
+        raise AssertionError(f"{error}; last visual mismatch {last_visual_mismatch}") from error
 
 
 def drag_timeline(start, end):

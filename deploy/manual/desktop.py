@@ -9,7 +9,6 @@ from pathlib import Path
 import secrets
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -83,19 +82,20 @@ class ProbeError(RuntimeError):
     """A specific failed check that is safe to report in Docker health logs."""
 
 
-def check_rfb(path):
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
-        peer.settimeout(2)
-        peer.connect(str(path))
-        with peer.makefile("rb") as stream:
-            if not stream.readline(16).startswith(b"RFB "):
-                raise ProbeError("TigerVNC did not send its RFB greeting")
-    return True
+def check_rfb_listener(path):
+    # The Linux AF_UNIX table sets SO_ACCEPTCON on a listening stream socket.
+    # A filesystem socket node alone can outlive a stopped server. Opening it as
+    # a probe, however, consumes TigerVNC authentication attempts for real clients.
+    for row in Path("/proc/net/unix").read_text().splitlines()[1:]:
+        fields = row.split(maxsplit=7)
+        if (len(fields) == 8 and fields[7] == str(path) and fields[4] == "0001"
+                and int(fields[3], 16) & 0x10000):
+            return True
+    raise ProbeError("TigerVNC Unix socket is not listening")
 
 
-def check_web_console():
-    # This test is entirely inside the container. Host HTTP proxy settings must
-    # not redirect either the page request or the WebSocket upgrade.
+def check_web_page():
+    # Use a direct connection even when the guest has a host HTTP proxy.
     client = http.client.HTTPConnection("127.0.0.1", 6080, timeout=1.5)
     try:
         client.request("GET", "/vnc.html")
@@ -106,15 +106,29 @@ def check_web_console():
         raise ProbeError(f"noVNC HTTP request failed: {exc}") from exc
     finally:
         client.close()
+    return True
+
+
+def check_websocket_on_boot():
+    # Check the complete path just once after both listeners report ready.
+    # Routine health checks never open an RFB authentication session.
     try:
         with connect("ws://127.0.0.1:6080/websockify", proxy=None, compression=None,
-                     open_timeout=1.5, close_timeout=.2) as ws:
-            greeting = ws.recv(timeout=1.5)
+                     open_timeout=8, close_timeout=.2) as ws:
+            greeting = ws.recv(timeout=8)
             if not isinstance(greeting, bytes) or not greeting.startswith(b"RFB "):
                 raise ProbeError("noVNC WebSocket did not forward the TigerVNC greeting")
     except (OSError, WebSocketException) as exc:
         raise ProbeError(f"noVNC WebSocket to TigerVNC failed: {exc}") from exc
-    return True
+
+
+def check_health():
+    if not READY.is_file():
+        raise ProbeError("Desktop startup not complete; see container startup stage")
+    # The supervisor removes this marker when a child exits, and recreates it
+    # only after a fresh boot handshake. The socket name is unique to this boot.
+    check_rfb_listener(READY.read_text())
+    check_web_page()
 
 
 def wait_until(label, predicate, children, timeout):
@@ -200,11 +214,12 @@ def serve():
                    "-rfbport", "5900", "-rfbunixpath",
                    str(rfb_socket), "-SecurityTypes", "VncAuth", "-PasswordFile", str(rfb_auth),
                    "-AlwaysShared", "-AcceptSetDesktopSize=0"])
-            wait_until("TigerVNC RFB socket", lambda: check_rfb(rfb_socket), children, 30)
+            wait_until("TigerVNC RFB socket", lambda: check_rfb_listener(rfb_socket), children, 30)
             spawn(["websockify", "--web=/usr/share/novnc", "--unix-target", str(rfb_socket),
                    "0.0.0.0:6080"])
-            wait_until("noVNC web client and forwarded RFB session", check_web_console, children, 45)
-            READY.touch()
+            wait_until("noVNC web client", check_web_page, children, 45)
+            check_websocket_on_boot()
+            write_private(READY, str(rfb_socket).encode())
             print("Tacto browser console ready on port 6080", flush=True)
             while not STOP.wait(.5):
                 if any(child.poll() is not None for child in children):
@@ -227,9 +242,7 @@ def serve():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--health"]:
         try:
-            if not READY.is_file():
-                raise ProbeError("Desktop startup not complete; see container startup stage")
-            check_web_console()
+            check_health()
         except (ProbeError, OSError) as exc:
             print(exc, file=sys.stderr)
             sys.exit(1)

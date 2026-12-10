@@ -48,23 +48,23 @@ from pathlib import Path
 
 seed, host, key, rev = sys.argv[1:]
 directory = Path(seed)
-keys = []
+operator = {"name": "tacto", "shell": "/bin/bash", "lock_passwd": True,
+            "sudo": "ALL=(ALL) NOPASSWD:ALL"}
 if key:
     lines = Path(key).read_text().strip().splitlines()
     fields = lines[0].split() if len(lines) == 1 else []
     if len(fields) < 2 or not fields[0].startswith(("ssh-", "ecdsa-", "sk-")):
         raise SystemExit("Provide exactly one OpenSSH public key, without authorized_keys options")
-    keys.append(" ".join(fields[:2]))
+    operator["ssh_authorized_keys"] = [" ".join(fields[:2])]
 config = {
     "hostname": host, "manage_etc_hosts": True, "disable_root": True, "ssh_pwauth": False,
-    "users": [{"name": "tacto", "shell": "/bin/bash", "lock_passwd": True,
-               "sudo": "ALL=(ALL) NOPASSWD:ALL", "ssh_authorized_keys": keys}],
+    "users": [operator],
     "growpart": {"mode": "auto", "devices": ["/"]}, "resize_rootfs": True,
     "runcmd": [["bash", "-euc", "mkdir -p /run/tacto-seed; "
                 "mount -o ro -L cidata /run/tacto-seed; "
                 "trap 'umount /run/tacto-seed' EXIT; bash /run/tacto-seed/setup.sh"]],
 }
-if not keys:
+if not key:
     config["runcmd"].insert(0, ["bash", "-ec", "systemctl mask ssh.socket ssh.service; "
                                 "systemctl stop ssh.socket ssh.service || true"])
 (directory / "user-data").write_text("#cloud-config\n" + json.dumps(config) + "\n")
