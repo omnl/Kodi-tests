@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "addons" / "script.tacto"), str(ROOT / "tools")]
 from generate_previews import generate
+from resources.lib.live_frame import LiveFrame
 from resources.lib.preview import MediaPreview, parse_index
 
 
@@ -93,3 +94,30 @@ class MediaPreviewTest(unittest.TestCase):
         red, green, blue = rgb_at(3)
         self.assertGreater(blue, max(red, green) + 150)
         self.assertNotEqual(preview.frame(.5), preview.frame(3))
+
+class DecoderFrameTest(unittest.TestCase):
+    def test_render_capture_pixels_aspect_duplicate_and_cleanup(self):
+        import struct
+        import zlib
+
+        capture = Mock()
+        capture.getAspectRatio.return_value = 1.0
+        with tempfile.TemporaryDirectory() as temp:
+            frames = LiveFrame(capture, temp)
+            capture.capture.assert_called_once_with(144, 144)
+            capture.getImage.return_value = bytearray()
+            self.assertIsNone(frames.frame())
+            for value in range(5):
+                # BGRA with a zero alpha channel, as returned by some hardware.
+                capture.getImage.return_value = bytearray((value, 31, 175, 0)) * (144 * 144)
+                path = Path(frames.frame())
+                png = path.read_bytes()
+                self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+                start = png.index(b"IDAT")
+                length, = struct.unpack(">I", png[start-4:start])
+                row = zlib.decompress(png[start+4:start+4+length])
+                self.assertEqual(row[:4], bytes((0, 175, 31, value)))
+                self.assertIsNone(frames.frame())
+            self.assertEqual(len(list(path.parent.glob("*.png"))), 3)
+            frames.close()
+            self.assertFalse(path.parent.exists())

@@ -3,21 +3,6 @@
   <defaultcontrol always="true">40</defaultcontrol>
   <controls>
     <control type="group">
-      <control type="image">
-        <left>0</left>
-        <top>0</top>
-        <width>1280</width>
-        <height>720</height>
-        <texture>tacto-solid.png</texture>
-        <colordiffuse>FF000000</colordiffuse>
-      </control>
-      <control type="videowindow">
-        <left>0</left>
-        <top>0</top>
-        <width>1280</width>
-        <height>720</height>
-        <visible>![String.IsEqual(Window(Home).Property(Tacto.Scrubbing),true) + String.IsEqual(Window(Home).Property(Tacto.PreviewKind),live)]</visible>
-      </control>
       <control type="button" id="40">
         <left>0</left>
         <top>0</top>
@@ -278,7 +263,7 @@
           <height>196</height>
           <visible>String.IsEqual(Window(Home).Property(Tacto.Scrubbing),true)</visible>
           <control type="group">
-            <visible>!String.IsEmpty(Window(Home).Property(Tacto.PreviewImage)) | String.IsEqual(Window(Home).Property(Tacto.PreviewKind),live)</visible>
+            <visible>!String.IsEmpty(Window(Home).Property(Tacto.PreviewImage))</visible>
             <control type="image">
               <left>0</left>
               <top>0</top>
@@ -301,14 +286,6 @@
               <height>144</height>
               <texture>$INFO[Window(Home).Property(Tacto.PreviewImage)]</texture>
               <aspectratio>keep</aspectratio>
-              <visible>!String.IsEmpty(Window(Home).Property(Tacto.PreviewImage))</visible>
-            </control>
-            <control type="videowindow">
-              <left>10</left>
-              <top>9</top>
-              <width>256</width>
-              <height>144</height>
-              <visible>String.IsEqual(Window(Home).Property(Tacto.PreviewKind),live)</visible>
             </control>
             <control type="button" id="54">
               <left>10</left>
@@ -330,13 +307,13 @@
             <width>148</width>
             <height>45</height>
             <texture border="12">tacto-card.png</texture>
-            <visible>String.IsEmpty(Window(Home).Property(Tacto.PreviewImage)) + !String.IsEqual(Window(Home).Property(Tacto.PreviewKind),live)</visible>
+            <visible>String.IsEmpty(Window(Home).Property(Tacto.PreviewImage))</visible>
           </control>
           <control type="label">
             <left>10</left>
-            <top>151</top>
+            <top>153</top>
             <width>256</width>
-            <height>44</height>
+            <height>43</height>
             <label>$INFO[Window(Home).Property(Tacto.PreviewTime)]</label>
             <font>font14</font>
             <align>center</align>

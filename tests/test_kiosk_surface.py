@@ -16,30 +16,26 @@ class PlayerTouchSurface(unittest.TestCase):
     def setUp(self):
         self.window = ET.parse(WINDOW).getroot()
 
-    def test_embedded_video_intercepts_the_native_fullscreen_tap(self):
-        # CGUIVideoControl sends GUI_MSG_FULLSCREEN on tap. Kodi hit-tests siblings
-        # in reverse paint order. Keep the transparent input surface over all pixels.
-        groups = [group for group in self.window.iter("control")
-                  if group.find("control[@type='videowindow']") is not None]
-        self.assertEqual(2, len(groups), "full video and live scrub preview")
-        for group in groups:
-            controls = group.findall("control")
-            video = group.find("control[@type='videowindow']")
-            later_buttons = [item for item in controls[controls.index(video) + 1:]
-                             if item.get("type") == "button" and item.find("visible") is None]
-            self.assertIn(rect(video), [rect(item) for item in later_buttons])
+    def test_touch_dialog_leaves_playback_to_the_native_fullscreen_window(self):
+        self.assertIsNone(self.window.find(".//control[@type='videowindow']"))
+        panel = self.window.find('controls/control')
+        self.assertEqual('40', panel.find('control').get('id'))
+        self.assertEqual((0, 0, 1280, 720), rect(panel.find('control')))
+        self.assertEqual('tacto-clear.png', panel.findtext('control/texturenofocus'))
 
-    def test_scrub_preview_switches_between_only_the_selected_image_and_live_video(self):
+    def test_scrub_preview_bounds_decoded_and_indexed_frames_above_the_timecode(self):
         bubble = self.window.find(".//control[@id='49']")
-        self.assertIn("Tacto.Scrubbing", bubble.findtext("visible"))
-        live = bubble.find(".//control[@type='videowindow']")
-        self.assertIn("Tacto.PreviewKind),live", live.findtext("visible"))
-        indexed = next(c for c in bubble.iter("control")
-                       if "Tacto.PreviewImage" in c.findtext("texture", ""))
-        self.assertEqual(rect(live), rect(indexed))
-        self.assertEqual("keep", indexed.findtext("aspectratio"))
-        self.assertTrue(any("Tacto.PreviewTime" in c.findtext("label", "")
-                            for c in bubble.iter("control")))
+        self.assertIn('Tacto.Scrubbing', bubble.findtext('visible'))
+        frames = bubble.find("control[@type='group']")
+        self.assertIn('!String.IsEmpty(Window(Home).Property(Tacto.PreviewImage))', frames.findtext('visible'))
+        image = next(c for c in frames.iter('control') if 'Tacto.PreviewImage' in c.findtext('texture', ''))
+        x, y, width, height = rect(image)
+        self.assertEqual((10, 9, 256, 144), (x, y, width, height))
+        self.assertEqual('keep', image.findtext('aspectratio'))
+        self.assertEqual(rect(image), rect(frames.find("control[@id='54']")))
+        timestamp = next(c for c in bubble.iter('control') if 'Tacto.PreviewTime' in c.findtext('label', ''))
+        self.assertGreaterEqual(int(timestamp.findtext('top')), y + height)
+        self.assertLessEqual(int(timestamp.findtext('top')) + int(timestamp.findtext('height')), int(bubble.findtext('height')))
 
     def test_double_tap_surfaces_do_not_overlap_the_visible_transport(self):
         player = next(g for g in self.window.iter("control")

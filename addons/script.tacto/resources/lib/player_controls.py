@@ -5,6 +5,7 @@ import time
 
 import xbmc
 
+from .live_frame import LiveFrame
 from .preview import MediaPreview
 
 # Mouse actions sent by X11 and touch gestures sent by Kodi's Android input driver.
@@ -21,6 +22,7 @@ SIDE_BUTTONS = {46: -10, 47: 10}
 # cannot toggle the controls before a valid second pointer event.
 DOUBLE_TAP_SECONDS = 0.50
 LIVE_PREVIEW_INTERVAL = 0.22
+FRAME_INTERVAL = 0.15
 
 
 def timestamp(seconds):
@@ -50,6 +52,8 @@ class PlayerControls:
         self.last_percent = None
         self.kind = ""
         self.last_slider_sync = 0.0
+        self.capture = None
+        self.capture_due = 0.0
         self.media_path = None
         self.viewport = None
         self.raw_drag = False
@@ -76,6 +80,10 @@ class PlayerControls:
         self.view.put("SeekSide", "")
 
     def clear_drag(self):
+        if self.capture is not None:
+            self.capture.close()
+            self.capture = None
+        self.capture_due = 0.0
         self.drag_origin = self.drag_file = None
         self.kind = ""
         self.last_percent = None
@@ -202,8 +210,9 @@ class PlayerControls:
             self.last_percent = pct
             self.target = safe_target(self.duration * pct / 100, self.duration)
             image = self.preview.frame(self.target) if self.preview else ""
+            if image or self.kind != "live":
+                self.view.put("PreviewImage", image)
             self.kind = "frame" if image else "live"
-            self.view.put("PreviewImage", image)
             self.view.put("PreviewTime", timestamp(self.target))
             self.view.put("PreviewPercent", f"{pct:.2f}")
             self.view.put("PreviewKind", self.kind)
@@ -304,8 +313,12 @@ class PlayerControls:
                     self.view.player.seekTime(self.target)
                     self.live_last = self.target
                     self.live_due = now + LIVE_PREVIEW_INTERVAL
+                    self.capture_due = now + .06
                 except RuntimeError:
                     self.finish_drag(cancel=True)
+            elif self.kind == "live" and self.live_last == self.target and now >= self.capture_due:
+                self.capture_due = now + FRAME_INTERVAL
+                self.capture_frame()
         elif now >= self.last_slider_sync and self.view.home.getProperty("Tacto.Transport") == "true":
             self.last_slider_sync = now + 0.2
             try:
@@ -314,3 +327,18 @@ class PlayerControls:
                     self.view.getControl(43).setPercent(100 * self.view.player.getTime() / total)
             except RuntimeError:
                 pass
+
+    def capture_frame(self):
+        try:
+            if abs(self.view.player.getTime() - self.target) > 1.5:
+                return
+            if self.capture is None:
+                import xbmcvfs
+                self.capture = LiveFrame(xbmc.RenderCapture(), xbmcvfs.translatePath("special://temp/"))
+            path = self.capture.frame()
+            if path and self.current_file() == self.drag_file:
+                self.view.put("PreviewImage", path)
+        except (OSError, RuntimeError, ValueError) as error:
+            if not self.reported_error:
+                xbmc.log(f"[Tacto] Decoder preview is unavailable: {error}", xbmc.LOGWARNING)
+                self.reported_error = True

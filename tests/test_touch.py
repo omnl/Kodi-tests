@@ -241,3 +241,25 @@ class TouchTest(unittest.TestCase):
         self.assertTrue(self.window.done)
         self.assertEqual(self.window.next_action, "Action(Back)")
         self.window.player.stop.assert_not_called()
+
+    def test_paused_seek_shows_decoder_frame_after_seek_then_releases_capture(self):
+        player, controls, percent, clock = self.playing()
+        capture = Mock()
+        capture.frame.return_value = "/temp/current-frame.png"
+        self.window.onClick(43)
+        controls.tick()
+        controls.capture = capture
+        clock[0] += .2
+        controls.tick()  # decoder position still at 12, target is 30
+        capture.frame.assert_not_called()
+        player.getTime.return_value = 30
+        clock[0] += .2
+        controls.tick()
+        self.assertEqual(self.prop("PreviewKind"), "live")
+        self.assertEqual(self.prop("PreviewImage"), "/temp/current-frame.png")
+        percent[0] = 40
+        self.window.onClick(43)
+        self.assertEqual(self.prop("PreviewImage"), "/temp/current-frame.png")
+        controls.finish_drag()
+        capture.close.assert_called_once()
+        self.assertEqual(self.prop("PreviewImage"), "")
