@@ -4,6 +4,7 @@ import base64
 import csv
 import io
 import json
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -70,6 +71,8 @@ def guest_agent(path, revision):
 
 def wait_screen(qmp, directory, stem, terms):
     deadline = time.monotonic() + 75
+    words = {}
+    ocr_env = {**os.environ, "OMP_THREAD_LIMIT": "1"}
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         raw = Path(temp) / "screen.ppm"
         image = directory / f"console-{stem}.png"
@@ -78,8 +81,16 @@ def wait_screen(qmp, directory, stem, terms):
             with Image.open(raw) as frame:
                 size = frame.size
                 frame.save(image)
-            output = subprocess.check_output(["tesseract", str(image), "stdout", "--psm", "11", "tsv"],
-                                             stderr=subprocess.DEVNULL, timeout=9, text=True)
+            # QEMU and OCR share a hosted CPU. Keep the original screen deadline
+            # and retry a slow read of the display without sending another click.
+            try:
+                output = subprocess.check_output(
+                    ["tesseract", str(image), "stdout", "--psm", "11", "tsv"],
+                    stderr=subprocess.DEVNULL, timeout=min(20, max(1, deadline - time.monotonic())),
+                    env=ocr_env, text=True,
+                )
+            except subprocess.TimeoutExpired:
+                continue
             (directory / f"console-{stem}.tsv").write_text(output)
             words = {}
             for row in csv.DictReader(io.StringIO(output), delimiter="\t"):
