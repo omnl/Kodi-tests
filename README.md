@@ -39,7 +39,7 @@ Die Python-Tests prüfen die Navigation, die Eingabeziele, den gesperrten Bereic
 
 Eine zweite VM startet Kodi 21.3 in einem Android-Emulator. Sie sendet Android-Touchereignisse an eine zuvor nicht fokussierte Kachel, wischt durch eine mehrseitige Filmliste und betätigt die Android-Zurück-Taste an der Kiosk-Grenze. Die Einrichtung ist in [qa/android/README.md](qa/android/README.md) beschrieben.
 
-GitHub Actions führt die Abnahme bei Pushes und Pull Requests aus. Die Freigabe prüft, dass Linux und Android dieselben Paket-Prüfsummen getestet haben. Ein erfolgreicher Kandidatenlauf legt die installierbaren ZIPs und `SHA256SUMS` als Workflow-Artefakt ab. Ein Versions-Tag muss mit beiden Add-on-Manifesten übereinstimmen. Ein öffentliches Release wird separat aus den abgenommenen Dateien veröffentlicht.
+GitHub Actions führt die Abnahme bei Pushes und Pull Requests aus. Die Freigabe prüft, dass Linux und Android dieselben Paket-Prüfsummen getestet haben. Ein erfolgreicher Kandidatenlauf legt die installierbaren ZIPs und `SHA256SUMS` als Workflow-Artefakt ab. Ein Versions-Tag muss mit beiden Add-on-Manifesten übereinstimmen. Die Release-Vorbereitung startet über einen Push auf einen Branch der Form `release/vX.Y.Z`, beispielsweise `release/v0.1.0`. Branchversion, beide Add-on-Manifeste und die zugehörigen Versionshinweise unter `docs/releases/X.Y.Z.md` müssen zusammenpassen. Nach beiden erfolgreichen VM-Abnahmen legt GitHub Actions einen **Release-Entwurf** für den getesteten Commit an und hängt die zwei geprüften ZIPs sowie `SHA256SUMS` an. Bei einem bestehenden Release mit derselben Version oder einem auf einen anderen Commit zeigenden Tag meldet der Workflow den Konflikt. Die öffentliche Freigabe erfolgt manuell im GitHub-Entwurf.
 
 ## Projekt
 

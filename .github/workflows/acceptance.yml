@@ -72,6 +72,8 @@ jobs:
     needs: [acceptance, android-touch]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      release_version: ${{ steps.release_branch.outputs.version }}
     steps:
       - name: Check out accepted source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -97,3 +99,66 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Recognise a versioned release branch
+        id: release_branch
+        if: ${{ github.event_name == 'push' && github.ref_type == 'branch' && !github.event.deleted }}
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^release/v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          fi
+
+  draft-release:
+    if: ${{ github.event_name == 'push' && github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/release/v') && needs.release-candidate.outputs.release_version != '' }}
+    needs: [acceptance, android-touch, release-candidate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: draft-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.release-candidate.outputs.release_version }}
+    steps:
+      - name: Check out tested revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Verify branch version, release notes and accepted package bytes
+        env:
+          LINUX_DIGEST: ${{ needs.acceptance.outputs.package_digest }}
+          ANDROID_DIGEST: ${{ needs.android-touch.outputs.package_digest }}
+        run: |
+          set -euo pipefail
+          test -s "docs/releases/$VERSION.md"
+          python3 tools/package.py --output dist --expect-version "$VERSION"
+          cd dist
+          sha256sum --strict -c SHA256SUMS
+          digest="$(sha256sum SHA256SUMS | cut -d' ' -f1)"
+          test "$digest" = "$LINUX_DIGEST"
+          test "$digest" = "$ANDROID_DIGEST"
+
+      - name: Create draft release and attach verified files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/release-tags"
+          if grep -Fxq "$tag" "$RUNNER_TEMP/release-tags"; then
+            echo "::error::A release or draft for $tag already exists. The existing release was left untouched."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref' > "$RUNNER_TEMP/matching-tags"
+          if grep -Fxq "refs/tags/$tag" "$RUNNER_TEMP/matching-tags"; then
+            tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha')"
+            if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::Existing tag $tag targets $tag_commit. The tested commit is $GITHUB_SHA."
+              exit 1
+            fi
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "Tacto $VERSION" --notes-file "docs/releases/$VERSION.md" \
+            "dist/script.tacto-$VERSION.zip" "dist/skin.tacto-$VERSION.zip" dist/SHA256SUMS

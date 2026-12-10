@@ -96,6 +96,11 @@ def configure_content(userdata, media):
 def settings(userdata, skin):
     path = userdata / "guisettings.xml"
     root = ET.parse(path).getroot() if path.exists() else ET.Element("settings", version="2")
+    # Kodi discards the entire file, including HTTP/RPC settings, if the
+    # calibration container is absent on first boot (CDisplaySettings::Load).
+    for tag in ("resolutions", "viewstates"):
+        if root.find(tag) is None:
+            ET.SubElement(root, tag)
     settings = {
         "services.esenabled": "false", "services.zeroconf": "false",
         "services.webserver": "true", "services.webserverport": "8080",
