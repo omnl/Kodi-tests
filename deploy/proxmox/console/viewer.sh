@@ -37,10 +37,18 @@ for attempt in {1..80}; do
     kill -0 "$viewer" 2>/dev/null || { wait "$viewer"; exit 1; }
     windows=$(xdotool search --onlyvisible --class '^vncviewer$' || true)
     for window in $windows; do
-        if xdotool getwindowgeometry "$window" | grep -Fq 'Geometry: 1280x720'; then
+        geometry=$(xdotool getwindowgeometry "$window")
+        if ! grep -Fq 'Geometry: 1280x720' <<< "$geometry"; then
+            # FLTK initially shrinks a monitor-sized window to avoid triggering
+            # window-manager heuristics. There is no WM on this dedicated VT.
+            if [[ $geometry =~ Geometry:\ ([0-9]+)x([0-9]+) ]] &&
+               (( BASH_REMATCH[1] >= 800 && BASH_REMATCH[2] >= 500 )); then
+                xdotool windowmove "$window" 0 0 windowsize "$window" 1280 720
+            fi
+        else
             xdotool windowfocus "$window"
             printf '1280x720 on %s\n' "$output" > "$run/ready"
-            systemd-notify --ready --status="Kodi on virtual VGA $output (1280x720)"
+            NOTIFY_SOCKET="$TACTO_NOTIFY_SOCKET" systemd-notify --ready --status="Kodi on virtual VGA $output (1280x720)"
             wait "$viewer"
             exit
         fi
