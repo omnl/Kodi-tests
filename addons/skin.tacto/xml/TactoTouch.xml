@@ -8,6 +8,7 @@
         <height>96</height>
         <font></font>
         <label>$PARAM[label]</label>
+        <onclick>$PARAM[before_click]</onclick>
         <onclick>$PARAM[action]</onclick>
         <visible>$PARAM[visible]</visible>
         <texturefocus colordiffuse="button_focus">buttons/roundbutton-fo.png</texturefocus>
@@ -34,6 +35,9 @@
       <include content="TactoHeaderButton">
         <param name="id" value="19203" />
         <param name="label" value="$LOCALIZE[19033]" />
+        <!-- Kodi forwards focus on 50 to the current view (list, poster, wall, etc.).
+             It dispatches Info for that view's selected item. -->
+        <param name="before_click" value="SetFocus(50)" />
         <param name="action" value="Action(Info)" />
         <param name="icon" value="osd/fullscreen/buttons/information.png" />
         <param name="visible" value="$EXP[TactoVideoInfo]" />

@@ -495,10 +495,25 @@ def test(kodi):
     USERDATA.mkdir(parents=True)
     provision(kodi)
     screenshot("01-native-home")
-    test_movie_information()
-    test_player()
-    test_kiosk(kodi)
+    failures = []
+    for name, scenario in (("library", test_movie_information), ("player", test_player),
+                           ("kiosk", lambda: test_kiosk(kodi))):
+        try:
+            scenario()
+        except Exception as error:
+            failures.append(f"{name}: {error}")
+            traceback.print_exc()
+            subprocess.run(["scrot", "-o", str(RESULTS / f"failure-{name}.png")], check=False)
+            # A failed touch or an open native dialog in one scenario must not
+            # hide independent playback or kiosk regressions in the same build.
+            for player in rpc("Player.GetActivePlayers"):
+                rpc("Player.Stop", playerid=player["playerid"])
+            kodi.stop()
+            kodi.start("skin.tacto")
+            expect_native_home()
     kodi.stop()
+    if failures:
+        raise AssertionError("\n".join(failures))
     errors = [line for path in RESULTS.glob("kodi-[0-9]*.log")
               for line in path.read_text(errors="replace").splitlines()
               if "Unable to load window XML" in line and "skin.tacto" in line]
