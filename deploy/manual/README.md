@@ -4,10 +4,10 @@ Nach dem [Start der Proxmox-VM](../proxmox/README.md) in der Weboberfläche die 
 
 | Was prüfen? | Bedienung | Erwartetes Ergebnis |
 | --- | --- | --- |
-| Filmset sperren | **Filmsets → Disney → Kiosk starten** öffnen, eigene Test-PIN zweimal eingeben. Mehrmals Zurück drücken. | Disney bleibt geöffnet. Nur Moon Harbour und Paper Boats sind sichtbar. |
-| Sperre über Neustart | Bei gesperrtem Disney die VM über Proxmox regulär neu starten. | Kodi öffnet wieder Disney. Entsperren verlangt dieselbe PIN. |
-| Serie sperren | Entsperren, zur Startseite zurückgehen und **Serien → Bluey → Kiosk starten** wählen. Eine Staffel öffnen, eine Folge starten, beenden und zurückgehen. | Beide Staffeln sind erreichbar. Zurück endet bei Bluey. |
-| Zeitvorschau | Moon Harbour abspielen, in die Bildfläche klicken, die Zeitleiste über die Mitte ziehen und loslassen. Mit Paper Boats wiederholen. | Vorschau und Zielzeit folgen dem Zeiger. Moon Harbour nutzt vorbereitete Bilder, Paper Boats den Kodi-Decoder. |
+| Normale Bibliothek | Auf der Kodi-Startseite Filme oder Serien öffnen. Über das Kontextmenü **Informationen** öffnen. | Die Kodi-Informationsansicht zeigt die Metadaten und vorhandenen Grafiken des gewählten Titels. |
+| Freie Navigation | Von einem Filmset zurück bis zum Hauptmenü gehen, dann Bluey und eine Staffel öffnen. | Das Kodi-Hauptmenü und die übrigen Bibliotheksbereiche sind erreichbar. |
+| Optionaler Kiosk | Unter **Skin konfigurieren → Allgemein** den Kiosk aktivieren und eine PIN festlegen. Verschiedene Bibliotheksbereiche öffnen. Danach oben das Schloss antippen. | Der Kiosk schützt die Einstellungen. Die PIN schaltet ihn wieder aus. |
+| Zeitvorschau | Moon Harbour abspielen, die Zeitleiste über die Mitte ziehen und loslassen. Mit Paper Boats wiederholen. | Vorschau und Zielzeit folgen dem Zeiger. Moon Harbour hat vorbereitete Bilder. Für Paper Boats liefert Kodi das Bild vom Decoder. |
 
 ## Ein Video per JSON-RPC starten
 
@@ -24,7 +24,7 @@ tacto_rpc VideoLibrary.GetMovies
 tacto_rpc VideoLibrary.GetEpisodes
 ```
 
-Eine tatsächlich zurückgegebene ID einsetzen. Bei gesperrtem Disney zuerst Moon Harbour, danach einen Film aus Other Collection starten. Der erste läuft im Touch-Player. Den zweiten stoppt Tacto, sobald der Hintergrunddienst die Zugehörigkeit geprüft hat. Für Bluey entsprechend eine Folge aus Bluey und eine aus Outside Series verwenden.
+Eine tatsächlich zurückgegebene ID einsetzen. Filme und Episoden lassen sich auch bei aktiviertem Skin-Kiosk per JSON-RPC starten.
 
 ```bash
 tacto_rpc Player.Open '{"item":{"movieid":1}}'

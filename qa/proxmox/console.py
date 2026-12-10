@@ -84,8 +84,7 @@ def seconds(stamp):
 
 
 def verify_playback(agent, qmp, results):
-    # Playback is started with a pointer on the actual GUI. Use Kodi to verify
-    # the selected file and that the decoder clock advances while the VM runs.
+    # The native information dialog starts playback. Verify the item and its advancing clock.
     deadline = time.monotonic() + 45
     first = None
     while time.monotonic() < deadline:
@@ -114,7 +113,7 @@ def verify_playback(agent, qmp, results):
                         kodi_rpc(agent, "Player.Stop", playerid=player)
                         return
         time.sleep(1)
-    raise TimeoutError(f"Clicked Moon Harbour, but video did not advance by 3 seconds; first sample={first}")
+    raise TimeoutError(f"Moon Harbour did not advance by 3 seconds; first sample={first}")
 
 
 def wait_screen(qmp, directory, stem, terms):
@@ -143,8 +142,11 @@ def wait_screen(qmp, directory, stem, terms):
             words = {}
             for row in csv.DictReader(io.StringIO(output), delimiter="\t"):
                 if row["text"]:
-                    words[row["text"].casefold()] = (int(row["left"]) + int(row["width"]) // 2,
-                                                    int(row["top"]) + int(row["height"]) // 2)
+                    word = row["text"].casefold()
+                    point = (int(row["left"]) + int(row["width"]) // 2,
+                             int(row["top"]) + int(row["height"]) // 2)
+                    # A home widget can repeat a sidebar label. Click the sidebar.
+                    words[word] = min(point, words.get(word, point))
             if all(term in words for term in terms):
                 return size, words
             time.sleep(1)
@@ -162,6 +164,51 @@ def click(qmp, size, point):
     events({"type": "btn", "data": {"button": "left", "down": False}})
 
 
+def wait_window(agent, wanted):
+    until = time.monotonic() + 45
+    while time.monotonic() < until:
+        props = kodi_rpc(agent, "GUI.GetProperties", properties=["currentwindow", "skin"])
+        if props["skin"]["id"] == "skin.tacto" and props["currentwindow"]["id"] == wanted:
+            return
+        time.sleep(.4)
+    raise AssertionError(f"Expected native Kodi window {wanted}; got {props}")
+
+
+def native_movie(agent, qmp, results):
+    kodi_rpc(agent, "Input.Home")
+    wait_window(agent, 10000)
+    size, words = wait_screen(qmp, results, "home", ["movies", "music"])
+    click(qmp, size, words["movies"])
+    wait_window(agent, 10025)
+
+    # Use the library node exposed by Kodi. Both a migrated and a freshly
+    # provisioned library contain Disney, but its database ID is not fixed.
+    sets = kodi_rpc(agent, "VideoLibrary.GetMovieSets")["sets"]
+    disney = next(item["setid"] for item in sets if item["label"] == "Disney")
+    kodi_rpc(agent, "Input.Home")
+    wait_window(agent, 10000)
+    kodi_rpc(agent, "GUI.ActivateWindow", window="videos", parameters=[f"videodb://movies/sets/{disney}/", "return"])
+    wait_window(agent, 10025)
+    label = "ListItem.Label"
+    for action in ("", "Down", "Right", "Up", "Left", "Down"):
+        if action:
+            kodi_rpc(agent, f"Input.{action}")
+        time.sleep(.4)
+        if kodi_rpc(agent, "XBMC.GetInfoLabels", labels=[label])[label] == "Moon Harbour":
+            break
+    else:
+        raise AssertionError("Could not focus Moon Harbour in the native movie-set view")
+    kodi_rpc(agent, "Input.Info")
+    wait_window(agent, 12003)
+    wait_screen(qmp, results, "movie-information", ["moon", "harbour", "2024"])
+    # Kodi's video information dialog initially focuses its native Play button.
+    qmp.command("send-key", keys=[{"type": "qcode", "data": "ret"}])
+    verify_playback(agent, qmp, results)
+    kodi_rpc(agent, "Input.Home")
+    wait_window(agent, 10000)
+    wait_screen(qmp, results, "return", ["movies", "music"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keyless", action="store_true")
@@ -171,11 +218,7 @@ def main():
     parser.add_argument("--results", required=True, type=Path)
     args = parser.parse_args()
     try:
-        if args.keyless:
-            keyless.wait_ready(args.qga, args.revision, Channel)
         with closing(Channel(args.qmp, qmp=True)) as qmp, closing(Channel(args.qga)) as agent:
-            if args.keyless:
-                keyless.verify(agent, args.results)
             check_guest(agent, args.revision)
             capacity = read_guest_capacity(agent)
             capacity["assigned_memory_bytes"] = qmp.command("query-memory-size-summary")["base-memory"]
@@ -183,18 +226,7 @@ def main():
             assert capacity["online_cpus"] == 1 and len(qmp.command("query-cpus-fast")) == 1, capacity
             assert capacity["assigned_memory_bytes"] == 1536 * 1024**2, capacity
             assert capacity["virtual_disk_bytes"] == 16 * 1024**3, capacity
-            size, words = wait_screen(qmp, args.results, "home", ["filmsets", "serien"])
-            click(qmp, size, words["filmsets"])
-            size, words = wait_screen(qmp, args.results, "sets", ["disney", "filmsets"])
-            click(qmp, size, words["disney"])
-            size, words = wait_screen(qmp, args.results, "disney", ["moon", "harbour", "paper"])
-            click(qmp, size, words["moon"])
-            verify_playback(agent, qmp, args.results)
-            wait_screen(qmp, args.results, "after-playback", ["moon", "harbour", "paper"])
-            qmp.command("send-key", keys=[{"type": "qcode", "data": "esc"}])
-            wait_screen(qmp, args.results, "back-to-sets", ["disney", "filmsets"])
-            qmp.command("send-key", keys=[{"type": "qcode", "data": "esc"}])
-            wait_screen(qmp, args.results, "return", ["filmsets", "serien"])
+            native_movie(agent, qmp, args.results)
     except Exception:
         if args.keyless:
             keyless.diagnostics(args.qga, args.results, Channel)

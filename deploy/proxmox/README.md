@@ -34,7 +34,7 @@ git checkout --detach FETCH_HEAD &&
 bash deploy/proxmox/update-addons.sh
 ```
 
-Der letzte Befehl aktualisiert `script.tacto` und `skin.tacto` über den Guest Agent in VM 9210. Kodi startet dabei kurz neu. Bibliothek, Wiedergabestände, Einstellungen, Kiosk-Bereich und PIN liegen im vorhandenen Profil. Der Updater prüft die geladenen Versionen und den Kiosk-Status. Schlägt die Aktivierung fehl, stellt er den vorherigen Stand wieder her. Nach der Erfolgsmeldung kannst du **VM 9210 → Konsole** wieder öffnen. Dieser Weg funktioniert auch für die früheren Test-VMs ohne SSH-Zugang.
+Der letzte Befehl aktualisiert `script.tacto` und `skin.tacto` über den Guest Agent in VM 9210. Kodi startet dabei kurz neu. Bibliothek, Wiedergabestände und Einstellungen liegen im vorhandenen Profil. Der Wechsel von 0.1 auf 0.2 öffnet die normale Kodi-Oberfläche. Falls gewünscht, den neuen Kiosk in den Skin-Einstellungen aktivieren. Spätere Updates desselben Kiosk-Modells übernehmen dessen Status und PIN. Der Updater prüft die geladenen Versionen und den Kiosk-Status. Schlägt die Aktivierung fehl, stellt er den vorherigen Stand wieder her. Nach der Erfolgsmeldung kannst du **VM 9210 → Konsole** wieder öffnen. Dieser Weg funktioniert auch für die früheren Test-VMs ohne SSH-Zugang.
 
 Bei einer abweichenden VM-ID ergänze `--vmid`. Mit `--revision` kannst du einen bestimmten lokalen Commit oder Release-Tag als Paketquelle wählen. So spielst du bei Bedarf auch den vorherigen getesteten Stand wieder ein. Für einen Tag zuerst `git fetch origin --tags` ausführen. Beispiel für einen bereits eingerichteten Testgast mit anderer ID und dem früheren getesteten Stand:
 
@@ -42,7 +42,7 @@ Bei einer abweichenden VM-ID ergänze `--vmid`. Mit `--revision` kannst du einen
 bash deploy/proxmox/update-addons.sh --vmid 9240 --revision 346629c65733ab6f154cee8c4cb45f46d4718e65
 ```
 
-Dieser Updateweg gilt für Tactos Add-ons. Die Wartung von Debian, Docker und der Kodi-Laufzeit erfolgt separat.
+Beim ersten Paketbau für 0.2 lädt der Proxmox-Knoten die Estuary-Basis von Debian und die zugehörigen Kodi-Schriften von GitHub. Der Updater prüft die fest hinterlegten SHA-256-Werte und verwendet die Dateien bei weiteren Builds aus seinem Cache. Die Kodi-Laufzeit und Debian werden separat gewartet.
 
 ## Umstieg vom früheren Profil mit vier vCPUs und 6 GiB
 

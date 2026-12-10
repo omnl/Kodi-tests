@@ -55,27 +55,40 @@ def rpc(method, **params):
     return json.loads(output)["result"]
 
 
+def native_kodi(versions):
+    # The 0.1 release used a separate library window and a per-collection lock.
+    return tuple(map(int, versions["script.tacto"].split("."))) >= (0, 2, 0)
+
+
 def wait_for_tacto(versions=None, locked=None):
-    end = time.monotonic() + 40
-    prefix = "Window(Home).Property(Tacto."
-    keys = [prefix + key + ")" for key in ("Locked", "Guarded", "View")]
+    end = time.monotonic() + 55
+    guarded = "Window(Home).Property(Tacto.Guarded)"
     while time.monotonic() < end:
         try:
-            props = rpc("XBMC.GetInfoLabels", labels=keys)
-            lock = props[keys[0]]
-            if (lock in ("true", "false") and lock == props[keys[1]] and props[keys[2]] not in ("", "error")
-                    and (locked is None or lock == locked)):
-                enabled = {}
-                for addon in ADDONS:
-                    item = rpc("Addons.GetAddonDetails", addonid=addon, properties=["version", "enabled"])["addon"]
-                    if item["enabled"]:
-                        enabled[addon] = item["version"]
-                if set(enabled) == set(ADDONS) and (versions is None or enabled == versions):
-                    return enabled, lock
+            gui = rpc("GUI.GetProperties", properties=["skin"])
+            enabled = {}
+            for addon in ADDONS:
+                item = rpc("Addons.GetAddonDetails", addonid=addon, properties=["version", "enabled"])["addon"]
+                if item["enabled"]:
+                    enabled[addon] = item["version"]
+            if set(enabled) == set(ADDONS) and gui["skin"]["id"] == "skin.tacto":
+                if native_kodi(enabled):
+                    guard = rpc("XBMC.GetInfoLabels", labels=[guarded])[guarded]
+                    kiosk_setting = "Skin.HasSetting(kioskmode)"
+                    setting = rpc("XBMC.GetInfoBooleans", booleans=[kiosk_setting])[kiosk_setting]
+                    ready = guard == ("true" if setting else "false")
+                else:
+                    view = "Window(Home).Property(Tacto.View)"
+                    old_lock = "Window(Home).Property(Tacto.Locked)"
+                    props = rpc("XBMC.GetInfoLabels", labels=[view, old_lock, guarded])
+                    guard = props[guarded]
+                    ready = guard in ("true", "false") and guard == props[old_lock] and props[view] not in ("", "error")
+                if ready and (versions is None or enabled == versions) and (locked is None or guard == locked):
+                    return enabled, guard
         except (subprocess.CalledProcessError, ValueError, KeyError):
             pass
         time.sleep(1)
-    raise RuntimeError("Kodi did not report the expected Tacto versions, interface and kiosk state")
+    raise RuntimeError("Kodi did not report the expected Tacto versions, active skin and kiosk state")
 
 
 def stop():
@@ -167,7 +180,11 @@ def update(revision):
         write_atomic(work / "snapshot.json", json.dumps({"versions": versions, "locked": locked,
                      "addons_inode": addons.stat().st_ino, "userdata_backup_inode": (work / "userdata").stat().st_ino}))
         exchange(addons, work / "addons")
-        start({addon: value[1] for addon, value in entries.items()}, locked)
+        target = {addon: value[1] for addon, value in entries.items()}
+        # Each generation owns a different kiosk preference. A legacy Disney
+        # scope must never switch on the optional global settings lock.
+        expected_lock = locked if native_kodi(versions) == native_kodi(target) else None
+        start(target, expected_lock)
         write_atomic(work / "committed", revision)
     except BaseException:
         recover(home, work)

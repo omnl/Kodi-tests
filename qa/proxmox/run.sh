@@ -47,7 +47,13 @@ if [[ $access == ssh-tunnel ]]; then
     ssh-keygen -q -t ed25519 -N '' -C tacto-vm-ci -f "$work/id"
     seed_key=(--ssh-key "$work/id.pub")
 fi
-bash deploy/proxmox/build-seed.sh "${seed_key[@]}" --output "$work/seed.iso" --revision "$revision"
+seed_revision=$revision
+if [[ $access == console-only ]]; then
+    # Exercise the in-place path from the actual 0.1.0 VM installed by the previous release.
+    seed_revision=753b4b9da9b917bc89541dc9de7456c4e2a5444a
+    git cat-file -e "${seed_revision}^{commit}"
+fi
+bash deploy/proxmox/build-seed.sh "${seed_key[@]}" --output "$work/seed.iso" --revision "$seed_revision"
 bash deploy/proxmox/fetch-image.sh "$work/debian.qcow2"
 (cd "$work" && sha512sum debian.qcow2 seed.iso) > "$results/boot-media.sha512"
 qemu-img create -q -f qcow2 -F qcow2 -b "$work/debian.qcow2" "$work/root.qcow2" "${default_disk_gib}G"
@@ -111,13 +117,13 @@ verify_library() {
 if [[ $access == console-only ]]; then
     # The unmodified default seed has no authorized key. Authenticate through
     # neither SSH nor VNC: observe the guest agent, then use the emulated tablet.
-    python3 qa/proxmox/console.py --keyless --qmp "$work/qmp" --qga "$work/qga" --revision "$revision" --results "$results"
+    python3 qa/proxmox/update.py "$work" "$results" "$seed_revision" "$revision"
+    python3 qa/proxmox/console.py --keyless --qmp "$work/qmp" --qga "$work/qga" --revision "$seed_revision" --results "$results"
     timeout 12 ssh-keyscan -T 5 -p "$ssh_port" 127.0.0.1 > "$work/ssh-hostkeys" 2>/dev/null || true
     if [[ -s $work/ssh-hostkeys ]]; then
         echo "Default guest unexpectedly offered SSH host keys." >&2
         exit 1
     fi
-    python3 qa/proxmox/update.py "$work" "$results" "$revision"
     mv "$results/console-checks.json" "$results/passed.json"
     exit 0
 fi

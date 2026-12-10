@@ -1,4 +1,4 @@
-"""Exercise the operator's updater on the already running, locked console-only VM."""
+"""Migrate a real scoped 0.1.0 guest, then check native updates and recovery."""
 from contextlib import closing
 import json
 import os
@@ -8,7 +8,7 @@ import sys
 import time
 from xml.etree import ElementTree
 
-from console import Channel, click, kodi_rpc, wait_screen
+from console import Channel, click, kodi_rpc, wait_screen, wait_window
 import keyless
 
 
@@ -28,10 +28,22 @@ def tap(qmp, x, y):
     time.sleep(.2)
 
 
-def pin(qmp):
+def legacy_pin(qmp):
     # Test keypad digits 4, 8, 2, 6, then Confirm.
     for x, y in [(492, 361), (640, 439), (640, 283), (788, 361), (788, 517)]:
         tap(qmp, x, y)
+
+
+def configure(agent, qmp, enable):
+    action = "kiosk-enable" if enable else "kiosk-disable"
+    kodi_rpc(agent, "Addons.ExecuteAddon", addonid="script.tacto", params=[action], wait=False)
+    for _ in range(2 if enable else 1):
+        wait_window(agent, 10109)
+        for key in ("3", "7", "1", "5", "ret"):
+            qmp.command("send-key", keys=[{"type": "qcode", "data": key}], **{"hold-time": 60})
+            time.sleep(.15)
+        time.sleep(.5)
+    expect(agent, Guarded="true" if enable else "false")
 
 
 def replace_once(source, before, after):
@@ -41,18 +53,21 @@ def replace_once(source, before, after):
 
 
 def main():
-    work, results, seed = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    work, results, seed, native = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
     qga = work / "qga"
+    keyless.wait_ready(qga, seed, Channel)
     with closing(Channel(qga)) as agent, closing(Channel(work / "qmp", qmp=True)) as qmp:
+        keyless.verify(agent, results)
+        wait_screen(qmp, results, "legacy", ["filmsets", "serien"])
         tap(qmp, 640, 298)
         expect(agent, View="sets")
         tap(qmp, 241, 298)
         expect(agent, View="set", Title="Disney")
         tap(qmp, 1148, 52)
         expect(agent, PinStep="new")
-        pin(qmp)
+        legacy_pin(qmp)
         expect(agent, PinStep="confirm")
-        pin(qmp)
+        legacy_pin(qmp)
         expect(agent, View="set", Locked="true", Guarded="true", Trail="Kiosk")
         movies = kodi_rpc(agent, "VideoLibrary.GetMovies")["movies"]
         movie = next(item["movieid"] for item in movies if item["label"] == "Moon Harbour")
@@ -67,10 +82,8 @@ def main():
                         "commit", "-qam", message], cwd=repo, check=True)
         return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
 
-    skin = repo / "addons/skin.tacto/xml/Home.xml"
-    replace_once(skin, "<controls>", "<onload>SetProperty(Tacto.UpdateSkin,loaded,home)</onload>\n  <controls>")
-    script = repo / "addons/script.tacto/resources/lib/browser.py"
-    replace_once(script, 'self.put("Trail", "Kiosk" if locked', 'self.put("Trail", "Kiosk Update" if locked')
+    service = repo / "addons/script.tacto/service.py"
+    replace_once(service, "home = xbmcgui.Window(10000)", 'home = xbmcgui.Window(10000)\n    home.setProperty("Tacto.UpdateProbe", "loaded")')
     manifests = [repo / "addons" / addon / "addon.xml" for addon in ("script.tacto", "skin.tacto")]
     old_version = ElementTree.parse(manifests[0]).getroot().attrib["version"]
     prefix, patch = old_version.rsplit(".", 1)
@@ -78,6 +91,8 @@ def main():
     for manifest in manifests:
         tree = ElementTree.parse(manifest)
         tree.getroot().set("version", new_version)
+        if manifest == manifests[1]:
+            tree.getroot().set("name", "Tacto QA patch")
         if manifest == manifests[1]:
             tree.find("requires/import[@addon='script.tacto']").set("version", new_version)
         tree.write(manifest, encoding="utf-8", xml_declaration=True)
@@ -94,10 +109,22 @@ def main():
         if (result.returncode == 0) != success:
             raise RuntimeError((results / log).read_text()[-3500:])
 
+    apply(native, "update-migration.log", True, profile="console")
+    with closing(Channel(qga)) as agent, closing(Channel(work / "qmp", qmp=True)) as qmp:
+        wait_window(agent, 10000)
+        expect(agent, Guarded="false")
+        wait_screen(qmp, results, "migrated", ["movies", "music"])
+        assert kodi_rpc(agent, "VideoLibrary.GetMovieDetails", movieid=movie,
+                        properties=["userrating"])["moviedetails"]["userrating"] == 8
+        # A former movie-set lock is retired. Opt in to the new lock separately.
+        configure(agent, qmp, enable=True)
+
     def preserved():
         with closing(Channel(qga)) as agent:
-            expect(agent, View="set", Title="Disney", Locked="true", Guarded="true", Trail="Kiosk Update",
-                   UpdateSkin="loaded")
+            wait_window(agent, 10000)
+            expect(agent, Guarded="true", UpdateProbe="loaded")
+            gui = kodi_rpc(agent, "GUI.GetProperties", properties=["skin"])
+            assert gui["skin"]["name"] == "Tacto QA patch", gui
             for addon in ("skin.tacto", "script.tacto"):
                 item = kodi_rpc(agent, "Addons.GetAddonDetails", addonid=addon, properties=["version"])["addon"]
                 assert item["version"] == new_version, item
@@ -107,30 +134,25 @@ def main():
                                    ("/var/lib/tacto-manual/addons-revision", updated)]:
                 assert keyless.checked(agent, ["/usr/bin/cat", path]).strip() == revision, path
 
-    apply(updated, "update-first.log", True, profile="console")
+    apply(updated, "update-first.log", True)
     preserved()
-    with closing(Channel(work / "qmp", qmp=True)) as qmp:
-        wait_screen(qmp, results, "updated", ["update", "disney", "moon", "paper"])
     apply(updated, "update-repeat.log", True)
     preserved()
-    service = repo / "addons/script.tacto/service.py"
-    replace_once(service, "def run():", "def run():\n    return  # fixture: guard never starts")
-    broken = commit("Exercise rollback after a failed guard startup")
+    replace_once(service, "def run():", "def run():\n    return  # fixture: native kiosk service never starts")
+    broken = commit("Exercise rollback after a failed service startup")
     apply(broken, "update-rollback.log", False)
     rollback = (results / "update-rollback.log").read_text()
     assert "Restoring previous Tacto" in rollback, "Broken fixture never reached guest rollback"
     preserved()
 
     with closing(Channel(qga)) as agent, closing(Channel(work / "qmp", qmp=True)) as qmp:
-        tap(qmp, 1148, 52)
-        expect(agent, PinStep="unlock")
-        pin(qmp)
-        expect(agent, View="home", Locked="false")
+        configure(agent, qmp, enable=False)
     (results / "update.json").write_text(json.dumps({
-        "seed": seed, "installed": updated, "rolled_back_from": broken, "retained_movie_rating": 8,
-        "kiosk": "Disney lock persisted, original PIN unlocked", "same_revision_repeat": "passed",
-        "version_before": old_version, "version_after": new_version,
-        "runtime_probes": ["skin Home.xml", "Python browser label"],
+        "legacy_seed": seed, "migration": native, "installed": updated, "rolled_back_from": broken,
+        "retained_movie_rating": 8, "legacy_scope": "retired on update",
+        "native_kiosk": "opt-in and original native PIN preserved across update and rollback",
+        "same_revision_repeat": "passed", "native_version_before": old_version, "native_version_after": new_version,
+        "runtime_probes": ["skin name", "Python service marker"],
     }, indent=2) + "\n")
 
 

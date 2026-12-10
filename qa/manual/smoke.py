@@ -1,5 +1,7 @@
 """Exercise the actual noVNC client, VNC authentication and the installed Kodi UI."""
 import argparse
+import csv
+import io
 import json
 import os
 import shutil
@@ -38,13 +40,6 @@ def rpc(method, params=None):
     return json.loads(response)['result']
 
 
-def view():
-    names = ['View', 'Title', 'Locked', 'PinStep', 'CanBack', *(f'Entry.{i}' for i in range(6))]
-    labels = [f'Window(Home).Property(Tacto.{k})' for k in names]
-    values = rpc('XBMC.GetInfoLabels', {'labels': labels})
-    return {name: values.get(key, '') for name, key in zip(names, labels)}
-
-
 def wait_for(label, probe, seconds=25):
     deadline = time.monotonic() + seconds
     last = None
@@ -59,14 +54,11 @@ def wait_for(label, probe, seconds=25):
     raise AssertionError(f'{label} timed out ({last})')
 
 
-def expect(**wanted):
-    def match():
-        state = view()
-        return state if all(state[key] == value for key, value in wanted.items()) else False
-    try:
-        return wait_for(str(wanted), match)
-    except AssertionError as error:
-        raise AssertionError(f'{wanted}: current Kodi view is {view()}') from error
+def wait_window(window_id):
+    def active():
+        gui = rpc('GUI.GetProperties', {'properties': ['skin', 'currentwindow']})
+        return gui['skin']['id'] == 'skin.tacto' and gui['currentwindow']['id'] == window_id
+    wait_for(f'native Kodi window {window_id}', active)
 
 
 def wait_console(url):
@@ -133,11 +125,25 @@ class Console:
         transcript = self.results / f'{name}.txt'
         def frame():
             self.canvas.screenshot(path=str(path), timeout=8000)
-            detected = subprocess.check_output(['tesseract', str(path), 'stdout', '--psm', '11'],
-                                               text=True, stderr=subprocess.DEVNULL, timeout=20)
+            output = subprocess.check_output(['tesseract', str(path), 'stdout', '--psm', '11', 'tsv'],
+                                             text=True, stderr=subprocess.DEVNULL, timeout=20)
+            rows = list(csv.DictReader(io.StringIO(output), delimiter='\t'))
+            words = [row for row in rows if row['text'].strip()]
+            detected = ' '.join(row['text'] for row in words)
             transcript.write_text(detected)
-            return all(word.casefold() in detected.casefold() for word in required)
-        wait_for(f'noVNC pixels containing {required}', frame, seconds)
+            if not all(word.casefold() in detected.casefold() for word in required):
+                return None
+            # Convert the captured CSS-size bitmap back to Kodi's 1280x720
+            # display. Native menus can appear at different offsets in noVNC.
+            w, h = int(rows[0]['width']), int(rows[0]['height'])
+            positions = {}
+            for row in words:
+                point = (1280 * (int(row['left']) + int(row['width']) / 2) / w,
+                         720 * (int(row['top']) + int(row['height']) / 2) / h)
+                name = row['text'].casefold()
+                positions[name] = min(positions.get(name, point), point)
+            return positions
+        return wait_for(f'noVNC pixels containing {required}', frame, seconds)
 
     def tap(self, x, y):
         box = self.canvas.bounding_box()
@@ -145,11 +151,6 @@ class Console:
         px = box['x'] + x * box['width'] / 1280
         py = box['y'] + y * box['height'] / 720
         self.page.mouse.click(px, py)
-
-    def pin(self):
-        for x, y in [(492, 361), (640, 439), (640, 283), (788, 361), (788, 517)]:
-            self.tap(x, y)
-            time.sleep(.10)
 
 
 def verify_bindings():
@@ -186,47 +187,35 @@ def exercise(console, secret, browser_only):
     # The challenge and the actual framebuffer are independently verified.
     console.login('Bad00000' if secret != 'Bad00000' else 'Bad00001', reject=True)
     console.login(secret)
-    console.pixels('02-home', 'Mediathek', 'Filmsets', 'Serien', seconds=240)
+    home = console.pixels('02-home', 'Movies', 'Music', seconds=240)
     if browser_only:
-        return ['RFB wrong password rejected', 'authenticated noVNC session', 'rendered Tacto Home']
+        return ['RFB wrong password rejected', 'authenticated noVNC session', 'rendered native Kodi home']
     verify_bindings()
     assert compose('exec', '-T', 'kodi', 'python3', '-c', UNAUTHENTICATED_PING).strip() == '401'
     assert rpc('JSONRPC.Ping') == 'pong'
-    expect(View='home', Locked='false')
-    console.tap(640, 298)
-    sets = expect(View='sets')
-    index = next(i for i in range(6) if sets[f'Entry.{i}'] == 'Disney')
-    console.tap(241 + 398 * (index % 3), 298 + 208 * (index // 3))
-    expect(View='set', Title='Disney')
-    console.tap(1148, 52)
-    expect(View='pin', PinStep='new')
-    console.pin()
-    expect(View='pin', PinStep='confirm')
-    console.pin()
-    expect(View='set', Title='Disney', Locked='true')
-    console.page.keyboard.press('Escape')
-    console.tap(96, 52)
-    console.pixels('03-kiosk', 'Disney', 'Entsperren', 'Paper Boats')
-    locked = expect(View='set', Title='Disney', Locked='true', CanBack='false')
-    assert {locked[f'Entry.{i}'] for i in range(6)} == {'', 'Moon Harbour', 'Paper Boats'}, locked
+    wait_window(10000)
+    console.tap(*home['movies'])
+    wait_window(10025)
+    movies = rpc('VideoLibrary.GetMovies', {'properties': ['year', 'plot', 'art']})['movies']
+    movie = next(item for item in movies if item['label'] == 'Moon Harbour')
+    assert movie['art'].get('poster') and movie['art'].get('fanart') and movie['plot'] and movie['year'] == 2024
+    rpc('VideoLibrary.SetMovieDetails', {'movieid': movie['movieid'], 'userrating': 9})
+    console.pixels('03-library', 'Movies')
     console.context.close()
     console.context = None
     compose('restart', 'kodi')
     wait_for_guest_health()
     wait_console(base)
     console.login(secret)
-    expected = expect(View='set', Title='Disney', Locked='true', CanBack='false')
-    assert expected['Entry.0'] == locked['Entry.0'] and expected['Entry.1'] == locked['Entry.1']
-    console.pixels('04-persistent-kiosk', 'Disney', 'Entsperren', 'Paper Boats', seconds=90)
-    console.tap(1148, 52)
-    expect(View='pin', PinStep='unlock')
-    console.pin()
-    expect(View='home', Locked='false')
-    console.pixels('05-unlocked', 'Mediathek', 'Serien')
+    wait_window(10000)
+    console.pixels('04-restarted', 'Movies', 'Music', seconds=90)
+    restored = rpc('VideoLibrary.GetMovieDetails', {'movieid': movie['movieid'],
+                                                    'properties': ['userrating', 'art']})['moviedetails']
+    assert restored['userrating'] == 9 and restored['art'] == movie['art']
     return ['12 pre-login health checks passed', 'wrong VNC password rejected',
-            'real noVNC rendering and pointer input',
-            'loopback-only host port', 'authenticated Kodi JSON-RPC', 'Disney boundary and back',
-            'scope after Compose restart', 'PIN unlock in browser']
+            'real noVNC pointer opened the native Movies window',
+            'loopback-only host port', 'authenticated Kodi JSON-RPC',
+            'movie metadata, poster and fanart', 'movie rating and artwork after Compose restart']
 
 
 def main():

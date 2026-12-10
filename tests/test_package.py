@@ -1,5 +1,6 @@
 import hashlib
 import shutil
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,7 +16,8 @@ class PackageTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         # Exercise package validation with a tiny synthetic skin. Live Kodi
         # and the native-skin tests use the full pinned Estuary assembly.
-        assembly = patch("tools.package.assemble_skin", side_effect=lambda src, dst: shutil.copytree(src, dst, symlinks=True))
+        assembly = patch("tools.package.assemble_skin",
+                         side_effect=lambda src, dst: shutil.copytree(src, dst, symlinks=True))
         assembly.start()
         self.addCleanup(assembly.stop)
         self.project = Path(self.temp.name)
@@ -109,6 +111,19 @@ class PackageTest(unittest.TestCase):
         surprise.unlink()
         (self.script / "alias.py").symlink_to(self.script / "main.py")
         with self.assertRaisesRegex(PackageError, "Symlink"):
+            build(self.project, self.out)
+
+    def test_resolves_bundled_kodi_textures_by_name(self):
+        media = self.skin / "media"
+        media.mkdir()
+        name = b"icons/play.png".ljust(256, b"\0")
+        (media / "Textures.xbt").write_bytes(b"XBTF2" + struct.pack("<I", 1) + name
+                                             + struct.pack("<II", 0, 1) + bytes(40))
+        window = self.skin / "xml" / "Home.xml"
+        window.write_text("<window><texture>Icons/Play.png</texture></window>")
+        build(self.project, self.out)
+        window.write_text("<window><texture>icons/next.png</texture></window>")
+        with self.assertRaisesRegex(PackageError, "missing texture"):
             build(self.project, self.out)
 
     def test_rejects_stale_artifacts_and_preserves_existing_candidate_on_bad_input(self):

@@ -17,7 +17,7 @@ class NativeKioskTests(unittest.TestCase):
         self.vfs.translatePath.return_value = self.profile.name
         self.xbmc.getSkinDir.return_value = "skin.tacto"
         self.xbmc.getCondVisibility.return_value = False
-        with patch.dict(sys.modules, {"xbmc": self.xbmc, "xbmcgui": self.gui, "xbmcvfs": self.vfs}), \
+        with patch.dict(sys.modules, {"xbmc": self.xbmc, "xbmcaddon": Mock(), "xbmcgui": self.gui, "xbmcvfs": self.vfs}), \
                 patch.object(sys, "path", [str(SCRIPT), *sys.path]):
             self.kiosk = importlib.import_module("resources.lib.kiosk")
         self.dialog = self.gui.Dialog.return_value

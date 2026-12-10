@@ -35,8 +35,14 @@ for number in (1, 2):
                    properties=["season", "tvshowid"])["episodes"]
     assert episodes and all(ep["season"] == number and ep["tvshowid"] == bluey for ep in episodes)
     episode_counts[number] = len(episodes)
-view = "Window(Home).Property(Tacto.View)"
-home = rpc("XBMC.GetInfoLabels", labels=[view])[view]
-assert home == "home", home
-print(json.dumps({"kodi": version, "home": home, "disney": disney, "movies": sorted(m["label"] for m in movies),
-                  "bluey": bluey, "seasons": episode_counts}, indent=2))
+gui = rpc("GUI.GetProperties", properties=["skin", "currentwindow"])
+assert gui["skin"]["id"] == "skin.tacto" and gui["currentwindow"]["id"] == 10000, gui
+guard = "Window(Home).Property(Tacto.Guarded)"
+assert rpc("XBMC.GetInfoLabels", labels=[guard])[guard] == "false"
+moon = next(item["movieid"] for item in movies if item["label"] == "Moon Harbour")
+details = rpc("VideoLibrary.GetMovieDetails", movieid=moon,
+              properties=["year", "plot", "art"])["moviedetails"]
+assert details["year"] == 2024 and details["plot"] and details["art"].get("poster") and details["art"].get("fanart"), details
+print(json.dumps({"kodi": version, "home": gui["currentwindow"]["id"], "skin": gui["skin"]["id"],
+                  "disney": disney, "movies": sorted(m["label"] for m in movies), "bluey": bluey,
+                  "seasons": episode_counts, "artwork": sorted(details["art"])}, indent=2))

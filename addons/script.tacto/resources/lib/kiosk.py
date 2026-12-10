@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import xbmc
+import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
@@ -30,28 +31,32 @@ def configure(enable):
     state = store()
     home = xbmcgui.Window(10000)
     dialog = xbmcgui.Dialog()
+    text = xbmcaddon.Addon("script.tacto").getLocalizedString
     try:
         if enable == state.enabled():
             return
         if enable:
-            pin = dialog.numeric(0, "Kiosk-PIN festlegen (4–12 Ziffern)", "", True)
+            pin = dialog.numeric(0, text(32000), "", True)
             if not pin:
                 return
-            confirmation = dialog.numeric(0, "Kiosk-PIN bestätigen", "", True)
+            confirmation = dialog.numeric(0, text(32001), "", True)
             if not confirmation:
                 return
             if confirmation != pin:
-                raise ValueError("Die PIN-Eingaben stimmen nicht überein.")
+                dialog.notification("Tacto", text(32003), xbmcgui.NOTIFICATION_WARNING)
+                return
             state.lock(pin)
             sync(state, home)
             xbmc.executebuiltin("ActivateWindow(home)")
         else:
-            pin = dialog.numeric(0, "Kiosk entsperren", "", True)
+            pin = dialog.numeric(0, text(32002), "", True)
             if not pin:
                 return
             if not state.unlock(pin):
-                raise ValueError("PIN abgelehnt. Nach fünf Fehlversuchen bitte 30 Sekunden warten.")
-    except (StateError, ValueError) as error:
-        dialog.notification("Tacto", str(error), xbmcgui.NOTIFICATION_WARNING)
+                dialog.notification("Tacto", text(32004), xbmcgui.NOTIFICATION_WARNING)
+    except ValueError:
+        dialog.notification("Tacto", text(32005), xbmcgui.NOTIFICATION_WARNING)
+    except StateError:
+        dialog.notification("Tacto", text(32006), xbmcgui.NOTIFICATION_WARNING)
     finally:
         sync(state, home)

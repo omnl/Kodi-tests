@@ -1,0 +1,35 @@
+# Kodi Media Center language file
+# Addon Name: Tacto
+# Addon id: script.tacto
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgctxt "#32000"
+msgid "Set kiosk PIN (4–12 digits)"
+msgstr ""
+
+msgctxt "#32001"
+msgid "Confirm kiosk PIN"
+msgstr ""
+
+msgctxt "#32002"
+msgid "Unlock kiosk"
+msgstr ""
+
+msgctxt "#32003"
+msgid "The PINs do not match."
+msgstr ""
+
+msgctxt "#32004"
+msgid "PIN rejected. After five failed attempts, wait 30 seconds."
+msgstr ""
+
+msgctxt "#32005"
+msgid "Enter a PIN of 4–12 digits."
+msgstr ""
+
+msgctxt "#32006"
+msgid "Could not read or save the kiosk settings."
+msgstr ""
