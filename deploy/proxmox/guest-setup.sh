@@ -27,7 +27,7 @@ else
 fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 update
-apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+apt-get -o Acquire::Retries=3 -o DPkg::Lock::Timeout=180 install -y --no-install-recommends \
     qemu-guest-agent ca-certificates curl docker.io docker-cli docker-compose docker-buildx
 # QEMU without the virtio guest-agent channel still supports SSH-based acceptance.
 if [[ -e /dev/virtio-ports/org.qemu.guest_agent.0 ]]; then
@@ -38,15 +38,20 @@ install -d -m 0700 "$state/secrets"
 secret=$state/secrets/vnc_password
 python3 - "$secret" <<'PY'
 import os
+import re
 import secrets
 import string
 import sys
+import tempfile
 from pathlib import Path
 
 secret = Path(sys.argv[1])
 if not secret.exists():
-    with secret.open("x") as stream:
+    with tempfile.NamedTemporaryFile(mode="w", dir=secret.parent, delete=False) as stream:
         stream.write("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(8)) + "\n")
+    os.replace(stream.name, secret)
+if not re.fullmatch(r"[A-Za-z0-9]{8}", secret.read_text().strip()):
+    raise SystemExit("Invalid existing VNC secret")
 os.chmod(secret, 0o444)  # Container UID can read the bind-mounted file. Parent is root-only.
 PY
 cd "$app/deploy/manual"

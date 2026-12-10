@@ -72,5 +72,6 @@ if not keys:
 PY
 "${iso[@]}" -quiet -volid cidata -joliet -rock -output "$work/ready.iso" "$seed"
 # Preserve an already-existing seed, even when building concurrently.
+chmod 0600 "$work/ready.iso"
 ln -- "$work/ready.iso" "$out"
 echo "Created $out for $revision"

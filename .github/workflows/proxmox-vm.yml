@@ -24,6 +24,11 @@ permissions:
 
 jobs:
   debian-guest:
+    strategy:
+      fail-fast: false
+      matrix:
+        access: [console-only, ssh-tunnel]
+    name: Debian guest (${{ matrix.access }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -41,15 +46,16 @@ jobs:
           echo "$RUNNER_TEMP/proxmox-browser/bin" >> "$GITHUB_PATH"
       - name: Validate Proxmox command collision and reuse cases
         run: sudo bash qa/proxmox/check-pve-command.sh
-      - name: Boot the deployment image and verify the installed appliance twice
+      - name: Boot the deployment image and verify the installed appliance
         env:
+          TACTO_TEST_ACCESS: ${{ matrix.access }}
           TACTO_TEST_REVISION: ${{ github.sha }}
         run: bash qa/proxmox/run.sh proxmox-results
       - name: Retain boot diagnostics and browser evidence
         if: ${{ !cancelled() && hashFiles('proxmox-results/**') != '' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: proxmox-guest-${{ github.run_id }}-${{ github.run_attempt }}
+          name: proxmox-guest-${{ matrix.access }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: proxmox-results/
           if-no-files-found: error
           retention-days: 14

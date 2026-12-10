@@ -70,7 +70,7 @@ else
     pvesh get /cluster/nextid --vmid "$vmid" >/dev/null ||
         fail "VM ID $vmid is already allocated in the cluster."
     cache=${TACTO_IMAGE_CACHE:-/var/cache/tacto-proxmox}
-    install -d -m 0700 "$cache"
+    [[ -d $cache ]] || install -d -m 0700 "$cache"
     cache=$(realpath "$cache")
     disk=$cache/debian-13-generic-amd64-20260525-2489.qcow2
     bash "$dir/fetch-image.sh" "$disk"
@@ -99,12 +99,18 @@ if ! qm status "$vmid" | grep -Fxq 'status: running'; then
 fi
 guest_output() {
     timeout 15 qm guest exec "$vmid" -- "$@" 2>/dev/null |
-        python3 -c 'import json,sys; r=json.load(sys.stdin); sys.exit(1) if r.get("exitcode") != 0 else print(r.get("out-data","").strip())' 2>/dev/null
+        python3 -c 'import json, sys
+reply = json.load(sys.stdin)
+if reply.get("exitcode") != 0:
+    sys.exit(1)
+print(reply.get("out-data", "").strip())' 2>/dev/null
 }
 echo "Waiting for cloud-init, the Kodi library and the browser service (up to $wait_seconds seconds)."
 deadline=$((SECONDS + wait_seconds))
 while ((SECONDS < deadline)); do
-    if [[ $(guest_output cat /var/lib/tacto-manual/ready || true) == "$revision" ]]; then
+    if [[ $(guest_output cat /var/lib/tacto-manual/ready || true) == "$revision" ]] &&
+        guest_output test -e /run/tacto-console/ready >/dev/null &&
+        guest_output curl --max-time 3 -fsS -o /dev/null http://127.0.0.1:6080/vnc.html >/dev/null; then
         echo "VM $vmid ready ($revision). Open the Proxmox web interface, select VM $vmid and open Console."
         if [[ -z $key ]]; then
             exit 0

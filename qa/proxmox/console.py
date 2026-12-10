@@ -105,11 +105,24 @@ def click(qmp, size, point):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keyless", action="store_true")
     parser.add_argument("--qmp", required=True, type=Path)
     parser.add_argument("--qga", required=True, type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--results", required=True, type=Path)
     args = parser.parse_args()
+    if args.keyless:
+        import keyless
+        try:
+            keyless.wait_ready(args.qga, args.revision, Channel)
+            agent = Channel(args.qga)
+            try:
+                keyless.verify(agent, args.results)
+            finally:
+                agent.close()
+        except Exception:
+            keyless.diagnostics(args.qga, args.results, Channel)
+            raise
     guest_agent(args.qga, args.revision)
     qmp = Channel(args.qmp, qmp=True)
     try:
@@ -120,6 +133,10 @@ def main():
         wait_screen(qmp, args.results, "return", ["filmsets", "serien"])
     finally:
         qmp.close()
+    if args.keyless:
+        (args.results / "console-checks.json").write_text(json.dumps({"revision": args.revision,
+            "ssh_keys": "none", "ssh_units": "masked and inactive",
+            "native_console": "VGA OCR and USB tablet click", "library": "verified"}, indent=2) + "\n")
 
 
 if __name__ == "__main__":

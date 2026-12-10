@@ -6,6 +6,8 @@ cd "$root"
 revision=${TACTO_TEST_REVISION:-$(git rev-parse HEAD)}
 [[ $revision =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected a full, fetchable git revision.' >&2; exit 2; }
 [[ -r /dev/kvm && -w /dev/kvm ]] || { echo 'QEMU needs read/write access to /dev/kvm.' >&2; exit 2; }
+access=${TACTO_TEST_ACCESS:-ssh-tunnel}
+[[ $access == ssh-tunnel || $access == console-only ]] || { echo "Unknown test mode $access" >&2; exit 2; }
 results=$(realpath -m "${1:-proxmox-results}")
 mkdir -p "$results"
 [[ -z $(ls -A "$results") ]] || { echo 'Use an empty results directory.' >&2; exit 2; }
@@ -27,7 +29,7 @@ cleanup() {
     set +e
     if [[ $ssh_ready == 1 ]]; then
         timeout 20 ssh "${ssh_options[@]}" tacto@127.0.0.1 \
-          'cloud-init status --long; sudo -n systemctl --failed; sudo -n docker ps -a --format "{{.Image}} {{.Status}}"; sudo -n journalctl --no-pager -b -u cloud-final -n 150' \
+          'cloud-init status --long; sudo -n systemctl --failed; sudo -n docker ps -a --format "{{.Image}} {{.Status}}"; sudo -n journalctl --no-pager -b -u cloud-final -u tacto-console -n 180; sudo -n tail -150 /run/tacto-console/Xorg.log' \
           > "$results/guest-diagnostics.log" 2>&1
     fi
     if [[ -n $tunnel_pid ]]; then kill "$tunnel_pid" 2>/dev/null; wait "$tunnel_pid" 2>/dev/null; fi
@@ -39,8 +41,12 @@ trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-ssh-keygen -q -t ed25519 -N '' -C tacto-vm-ci -f "$work/id"
-bash deploy/proxmox/build-seed.sh --ssh-key "$work/id.pub" --output "$work/seed.iso" --revision "$revision"
+seed_key=()
+if [[ $access == ssh-tunnel ]]; then
+    ssh-keygen -q -t ed25519 -N '' -C tacto-vm-ci -f "$work/id"
+    seed_key=(--ssh-key "$work/id.pub")
+fi
+bash deploy/proxmox/build-seed.sh "${seed_key[@]}" --output "$work/seed.iso" --revision "$revision"
 bash deploy/proxmox/fetch-image.sh "$work/debian.qcow2"
 (cd "$work" && sha512sum debian.qcow2 seed.iso) > "$results/boot-media.sha512"
 qemu-img create -q -f qcow2 -F qcow2 -b "$work/debian.qcow2" "$work/root.qcow2" 32G
@@ -82,7 +88,7 @@ wait_guest() {
     [[ $guest_revision == "$revision" ]] || { echo "Guest checkout does not match $revision." >&2; return 1; }
     guest 'systemctl is-active --quiet docker && sudo -n docker compose version'
     local until_time=$((SECONDS + 100))
-    until guest 'test -f /run/tacto-console/ready'; do
+    until guest 'sudo -n test -f /run/tacto-console/ready'; do
         (( SECONDS < until_time )) || { echo 'Native console did not become ready.' >&2; return 1; }
         sleep 2
     done
@@ -100,6 +106,19 @@ verify_library() {
     cat "$results/$label-probe.log" >&2
     return 1
 }
+
+if [[ $access == console-only ]]; then
+    # The unmodified default seed has no authorized key. Authenticate through
+    # neither SSH nor VNC: observe the guest agent, then use the emulated tablet.
+    python3 qa/proxmox/console.py --keyless --qmp "$work/qmp" --qga "$work/qga" --revision "$revision" --results "$results"
+    timeout 12 ssh-keyscan -T 5 -p "$ssh_port" 127.0.0.1 > "$work/ssh-hostkeys" 2>/dev/null || true
+    if [[ -s $work/ssh-hostkeys ]]; then
+        echo "Default guest unexpectedly offered SSH host keys." >&2
+        exit 1
+    fi
+    mv "$results/console-checks.json" "$results/passed.json"
+    exit 0
+fi
 
 first_boot=$(wait_ssh)
 ssh_ready=1

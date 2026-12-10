@@ -31,8 +31,11 @@ case "$tool $1" in
     "pvesh get") [[ $SCENARIO != allocated ]] ;;
     "qm status") echo 'status: running' ;;
     "qm guest")
-        [[ "${*: -1}" == /var/lib/tacto-manual/ready ]]
-        printf '{"exitcode":0,"out-data":"%s"}\n' "$REVISION" ;;
+        case "${*:5}" in
+            "cat /var/lib/tacto-manual/ready") printf '{"exitcode":0,"out-data":"%s"}\n' "$REVISION" ;;
+            "test -e /run/tacto-console/ready"|"curl --max-time 3 -fsS -o /dev/null http://127.0.0.1:6080/vnc.html") echo '{"exitcode":0}' ;;
+            *) exit 91 ;;
+        esac ;;
     *) echo "Unexpected provisioning operation: $tool $*" >&2; exit 91 ;;
 esac
 MOCK
