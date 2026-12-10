@@ -54,7 +54,7 @@ Unter `ready` steht die geprüfte Revision erst nach erfolgreichem Container- un
 
 ## Reproduzierbare Bootmedien
 
-`fetch-image.sh` verwendet Debians offizielles **trixie generic amd64 20260525-2489** und kontrolliert das gesamte QCOW2 mit dem fest hinterlegten SHA-512-Digest. Ein abweichendes lokales Image führt zum Abbruch. Im Proxmox-Installer liegt der verifizierte Download im Standard-Cache `/var/cache/tacto-proxmox` (überschreibbar über `TACTO_IMAGE_CACHE`). Die Prüfsumme stammt aus [Debians Cloud Image Finder](https://cloud-image-finder.debian.net/i/debian-13-generic-amd64-20260525-2489).
+`fetch-image.sh` verwendet Debians offizielles **trixie generic amd64 20260525-2489** und kontrolliert das gesamte QCOW2 mit dem fest hinterlegten SHA-512-Digest. Bei Übertragungsfehlern wiederholt curl die Anfrage und wechselt anschliessend auf den [CDN-Spiegel des Debian Cloud Teams](https://cloudfront.debian.net/cdimage/cloud/). Für beide Quellen gilt dieselbe Prüfsumme. Ein abweichendes lokales Image führt zum Abbruch. Im Proxmox-Installer liegt der verifizierte Download im Standard-Cache `/var/cache/tacto-proxmox` (überschreibbar über `TACTO_IMAGE_CACHE`). Die Prüfsumme stammt aus [Debians Cloud Image Finder](https://cloud-image-finder.debian.net/i/debian-13-generic-amd64-20260525-2489).
 
 Der QEMU-Abnahmetest und der Proxmox-Installer verwenden dieselben Hilfen. Beispiele für einen Linux-Rechner mit QEMU:
 
