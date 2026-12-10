@@ -83,11 +83,13 @@ class ProbeError(RuntimeError):
     """A specific failed check that is safe to report in Docker health logs."""
 
 
-def check_rfb():
-    with socket.create_connection(("127.0.0.1", 5900), timeout=1.5) as peer:
+def check_rfb(path):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+        peer.settimeout(2)
+        peer.connect(str(path))
         with peer.makefile("rb") as stream:
             if not stream.readline(16).startswith(b"RFB "):
-                raise ProbeError("x11vnc did not send its RFB greeting")
+                raise ProbeError("TigerVNC did not send its RFB greeting")
     return True
 
 
@@ -109,9 +111,9 @@ def check_web_console():
                      open_timeout=1.5, close_timeout=.2) as ws:
             greeting = ws.recv(timeout=1.5)
             if not isinstance(greeting, bytes) or not greeting.startswith(b"RFB "):
-                raise ProbeError("noVNC WebSocket did not forward the x11vnc greeting")
+                raise ProbeError("noVNC WebSocket did not forward the TigerVNC greeting")
     except (OSError, WebSocketException) as exc:
-        raise ProbeError(f"noVNC WebSocket to x11vnc failed: {exc}") from exc
+        raise ProbeError(f"noVNC WebSocket to TigerVNC failed: {exc}") from exc
     return True
 
 
@@ -174,8 +176,7 @@ def serve():
         # Kodi's sqlite databases and GUI settings belong to one running guest.
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         initialize()
-        # TigerVNC's filter takes one literal password on stdin, including '#' and
-        # other characters x11vnc's plaintext password-list parser treats specially.
+        # The password filter reads a single literal password from stdin.
         rfb_auth = Path(temp) / "rfbauth"
         with rfb_auth.open("wb") as handle:
             subprocess.run(["tigervncpasswd", "-f"], input=password + b"\n", stdout=handle, check=True)
@@ -192,10 +193,16 @@ def serve():
             kodi = spawn(["dbus-run-session", "--", "kodi", "--standalone", "--windowing=x11", "-fs"])
             wait_until("Kodi window", lambda: command_ready(["xdotool", "search", "--onlyvisible",
                                                              "--class", "kodi"]), children, 120)
-            spawn(["x11vnc", "-display", ":99", "-auth", str(auth), "-localhost", "-rfbport", "5900",
-                   "-forever", "-shared", "-noxdamage", "-rfbauth", str(rfb_auth)])
-            wait_until("x11vnc RFB listener", check_rfb, children, 30)
-            spawn(["websockify", "--web=/usr/share/novnc", "0.0.0.0:6080", "127.0.0.1:5900"])
+            # noVNC uses the runner-private socket. The Proxmox graphical-console
+            # viewer enters this network namespace and uses the loopback listener.
+            rfb_socket = Path(temp) / "desktop.rfb"
+            spawn(["X0tigervnc", "-display", ":99", "-interface", "127.0.0.1", "-UseIPv6=0",
+                   "-rfbport", "5900", "-rfbunixpath",
+                   str(rfb_socket), "-SecurityTypes", "VncAuth", "-PasswordFile", str(rfb_auth),
+                   "-AlwaysShared", "-AcceptSetDesktopSize=0"])
+            wait_until("TigerVNC RFB socket", lambda: check_rfb(rfb_socket), children, 30)
+            spawn(["websockify", "--web=/usr/share/novnc", "--unix-target", str(rfb_socket),
+                   "0.0.0.0:6080"])
             wait_until("noVNC web client and forwarded RFB session", check_web_console, children, 45)
             READY.touch()
             print("Tacto browser console ready on port 6080", flush=True)

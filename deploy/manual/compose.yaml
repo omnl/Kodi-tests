@@ -5,6 +5,11 @@ services:
       context: ../..
       dockerfile: deploy/manual/Dockerfile
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     shm_size: 512m
     stop_grace_period: 40s
     ports:

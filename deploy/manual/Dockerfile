@@ -1,6 +1,6 @@
 FROM debian:trixie-slim AS desktop
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        kodi xvfb x11vnc dbus-x11 xdotool x11-utils xauth libgl1-mesa-dri libglx-mesa0 \
+        kodi xvfb tigervnc-scraping-server dbus-x11 xdotool x11-utils xauth libgl1-mesa-dri libglx-mesa0 \
         python3 python3-pil python3-websockets fonts-dejavu-core novnc websockify tigervnc-tools tini ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 runner \
