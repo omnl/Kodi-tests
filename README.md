@@ -21,6 +21,8 @@ Tippen ins Bild blendet die Wiedergabesteuerung ein. Ein Doppeltipp links spring
 
 Beim Ziehen des Zeitbalkens folgen Vorschaubild und Zielzeit dem Finger. Beim Loslassen übernimmt der Player die Zielposition. Für eine durchsuchbare Datei ohne vorbereitete Bilder verwendet Tacto den laufenden Kodi-Decoder. Bei einem Medium mit Vorschaubildern kann die Wiedergabe während der Vorschau an der bisherigen Stelle weiterlaufen. Streams unterstützen die Zeitleiste, soweit ihr Kodi-Player das Suchen ermöglicht.
 
+Eine [unveränderte Aufnahme aus Kodi](docs/screenshots/zeitvorschau.png) zeigt das Ziehen im pausierten Testfilm: Die Vorschau steht bei 0:27, die Wiedergabe noch bei 0:44. Das farbige Testmuster dient der automatischen Bildkontrolle.
+
 Wer für eine Mediathek Vorschaubilder vorbereiten möchte, kann auf dem Medienserver FFmpeg und FFprobe verwenden. Dieses Beispiel erzeugt neben der Datei einen Ordner mit WebVTT-Index und Bildern im Abstand von fünf Sekunden:
 
 ```sh

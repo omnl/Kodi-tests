@@ -102,8 +102,10 @@ def exercise_locked_player(ui, shell, adb, title, kind):
     finally:
         motion('UP', x)
     released = float(state['PreviewPercent']) * duration / 100
-    wait_for('commit release target', lambda: abs(seconds(av_clock(player)['time']) - released) <= 3.5)
-    assert properties('Scrubbing')['Scrubbing'] != 'true'
+    # The live decoder may already show this time before Android dispatches UP.
+    # Wait for the UI's release acknowledgement as well as the actual media clock.
+    wait_for('commit release target', lambda: properties('Scrubbing')['Scrubbing'] == 'false'
+             and abs(seconds(av_clock(player)['time']) - released) <= 3.5)
     assert av_clock(player)['speed'] == 0, 'scrub did not preserve pause'
     ui.log('release', expected=released, observed=seconds(av_clock(player)['time']))
 

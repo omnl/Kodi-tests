@@ -9,7 +9,7 @@ import xbmcgui
 from .external_session import ExternalSession
 from .library import Library, LibraryError
 from .navigation import Navigator
-from .player_controls import PlayerControls, SIDE_BUTTONS
+from .player_controls import GESTURE_ABORT, GESTURE_BEGIN, GESTURE_END, GESTURE_PAN, PlayerControls, SIDE_BUTTONS
 from .state import StateError, StateStore
 
 
@@ -46,6 +46,9 @@ class Browser(xbmcgui.WindowXMLDialog):
         self.page = 0
         self.rows = []
         self.page_history = []
+        self.pan_start = None
+        self.pan_end = None
+        self.last_pan_page = None
         self.query = ""
         self.mode = ""
         self.pin = ""
@@ -398,6 +401,38 @@ class Browser(xbmcgui.WindowXMLDialog):
                 self.query = ""
                 self.refresh(0)
 
+    def page_gesture(self, action):
+        # Kodi can emit a directional swipe, a series of pan events, or both.
+        code = action.getId()
+        if code == GESTURE_BEGIN:
+            self.pan_start = self.pan_end = (action.getAmount1(), action.getAmount2())
+            self.last_pan_page = None
+        elif code == GESTURE_PAN and self.pan_start is not None:
+            self.pan_end = (action.getAmount1(), action.getAmount2())
+        elif code == GESTURE_END and self.pan_start is not None:
+            dx = self.pan_end[0] - self.pan_start[0]
+            dy = self.pan_end[1] - self.pan_start[1]
+            self.pan_start = self.pan_end = None
+            try:
+                width = int(xbmc.getInfoLabel("System.ScreenWidth"))
+            except (TypeError, ValueError):
+                return
+            if abs(dx) > max(50, width * 0.10) and abs(dx) > abs(dy) * 1.5:
+                direction = 1 if dx < 0 else -1
+                self.turn(direction)
+                self.last_pan_page = (direction, time.monotonic())
+        elif code == GESTURE_ABORT:
+            self.pan_start = self.pan_end = None
+        elif code in (LEFT_SWIPE, RIGHT_SWIPE):
+            direction = 1 if code == LEFT_SWIPE else -1
+            self.pan_start = self.pan_end = None
+            if self.last_pan_page:
+                previous, when = self.last_pan_page
+                self.last_pan_page = None
+                if previous == direction and time.monotonic() - when < 0.18:
+                    return
+            self.turn(direction)
+
     def onAction(self, action):
         code = action.getId()
         try:
@@ -405,7 +440,7 @@ class Browser(xbmcgui.WindowXMLDialog):
                 self.back()
             elif self.mode == "player":
                 self.touch_player.action(action)
-            elif self.mode == "browse" and code in (LEFT_SWIPE, RIGHT_SWIPE):
-                self.turn(1 if code == LEFT_SWIPE else -1)
+            elif self.mode == "browse":
+                self.page_gesture(action)
         except StateError:
             self.block()

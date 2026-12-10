@@ -187,6 +187,39 @@ class TouchTest(unittest.TestCase):
         self.kodi.getCondVisibility = lambda name: name == "Player.SeekEnabled"
         return player, controls, value, clock
 
+    def test_raw_drag_uses_physical_screen_coordinates_and_commits_once(self):
+        player, _, _, _ = self.playing("/frames/30.jpg")
+        def drag(code, x, y):
+            self.browser.onAction(Mock(getId=lambda: code, getAmount1=lambda: x,
+                                       getAmount2=lambda: y))
+        with patch.object(self.kodi, "getInfoLabel", side_effect=lambda key: (
+                "1920" if key.endswith("Width") else "1080"), create=True):
+            drag(501, 960, 894)
+            drag(504, 519, 894)
+            self.assertEqual(self.prop("PreviewPercent"), "25.00")
+            # Android ends carry velocity rather than final pointer coordinates.
+            drag(599, -3140, 5)
+        player.seekTime.assert_called_once_with(25)
+
+    def test_native_swipe_and_pan_end_only_change_one_page(self):
+        self.browser.onClick(100)
+        def action(code, x=0, y=0):
+            self.browser.onAction(Mock(getId=lambda: code, getAmount1=lambda: x,
+                                       getAmount2=lambda: y))
+        with patch.object(self.kodi, "getInfoLabel", return_value="1280", create=True), \
+                patch.object(self.browser, "turn") as turn:
+            action(501, 800, 360)
+            action(504, 440, 365)
+            action(599)
+            action(511)
+            turn.assert_called_once_with(1)
+            turn.reset_mock()
+            action(501, 300, 355)
+            action(504, 795, 355)
+            action(521)
+            action(599)
+            turn.assert_called_once_with(-1)
+
     def test_indexed_drag_uses_frame_until_one_release_seek(self):
         player, controls, percent, _ = self.playing("/frames/30.jpg")
         self.browser.onClick(43)

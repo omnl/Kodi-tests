@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from zipfile import ZipFile
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageOps, ImageStat
 from fixtures import configure_content, generate_media, settings
 
 PROFILE = Path.home() / ".kodi"
@@ -206,9 +206,12 @@ def assert_preview_pixels(name, state, channel):
         channels = ImageStat.Stat(patch).mean
         others = [value for index, value in enumerate(channels) if index != channel]
         assert channels[channel] > 140 and channels[channel] > max(others) + 65, (name, channels)
-        timestamp = image.crop((x + 10, 525, x + 266, 569)).convert("L")
-        timestamp = timestamp.resize((768, 132))
+        # Isolate just the caption: the image border above it can otherwise be
+        # interpreted as extra digits even when the time is visibly correct.
+        timestamp = image.crop((x + 70, 529, x + 206, 567)).convert("L")
+        timestamp = timestamp.resize((408, 114))
         timestamp = timestamp.point(lambda px: 0 if px > 165 else 255)
+        timestamp = ImageOps.expand(timestamp, border=15, fill=255)
         # Keep the pixel-level observation alongside the full frame.
         crop = RESULTS / (name + "-time.png")
         timestamp.save(crop)
