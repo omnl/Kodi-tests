@@ -35,7 +35,8 @@ nsenter --target "$pid" --net -- \
 viewer=$!
 for attempt in {1..80}; do
     kill -0 "$viewer" 2>/dev/null || { wait "$viewer"; exit 1; }
-    windows=$(xdotool search --onlyvisible --class '^vncviewer$' || true)
+    # Debian overrides upstream's WM_CLASS in 0175-xtigervncviewer-WM_CLASS.patch.
+    windows=$(xdotool search --onlyvisible --class '^TigerVNC Viewer$' || true)
     for window in $windows; do
         geometry=$(xdotool getwindowgeometry "$window")
         if ! grep -Fq 'Geometry: 1280x720' <<< "$geometry"; then
